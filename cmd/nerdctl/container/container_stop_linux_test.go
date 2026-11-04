@@ -19,6 +19,7 @@ package container
 import (
 	"fmt"
 	"io"
+	"slices"
 	"strconv"
 	"strings"
 	"testing"
@@ -204,6 +205,103 @@ func TestStopCleanupForwards(t *testing.T) {
 				assert.Equal(t, iptablesutil.ForwardExists(t, ipt, chain, containerIP, port), false)
 			},
 		}
+	}
+
+	testCase.Run(t)
+}
+
+// Regression test for https://github.com/containerd/nerdctl/issues/5323
+// `stop` and `kill` give the IP address back to IPAM, but the stopped container keeps its hosts entry.
+// When the next container gets the same address, /etc/hosts must show the name of the next container.
+func TestStopKillAddressReuseHostsEntry(t *testing.T) {
+	testCase := nerdtest.Setup()
+	// Docker does not write other containers into /etc/hosts.
+	testCase.Require = require.Not(nerdtest.Docker)
+
+	testCase.Setup = func(data test.Data, helpers test.Helpers) {
+		data.Labels().Set("network", data.Identifier())
+		data.Labels().Set("peer", data.Identifier("peer"))
+		helpers.Ensure("network", "create", data.Labels().Get("network"))
+		helpers.Ensure("run", "-d", "--name", data.Labels().Get("peer"), "--network", data.Labels().Get("network"),
+			testutil.CommonImage, "sleep", nerdtest.Infinity)
+	}
+
+	testCase.Cleanup = func(data test.Data, helpers test.Helpers) {
+		helpers.Anyhow("rm", "-f", data.Labels().Get("peer"))
+		helpers.Anyhow("network", "rm", data.Labels().Get("network"))
+	}
+
+	peerHosts := func(data test.Data, helpers test.Helpers) test.TestableCommand {
+		return helpers.Command("exec", data.Labels().Get("peer"), "cat", "/etc/hosts")
+	}
+
+	for _, op := range []string{"stop", "kill"} {
+		testCase.SubTests = append(testCase.SubTests, &test.Case{
+			Description: op,
+			NoParallel:  true,
+			Setup: func(data test.Data, helpers test.Helpers) {
+				data.Labels().Set("old", data.Identifier("old"))
+				data.Labels().Set("new", data.Identifier("new"))
+				network := data.Labels().Get("network")
+				helpers.Ensure("run", "-d", "--name", data.Labels().Get("old"), "--network", network,
+					testutil.CommonImage, "sleep", nerdtest.Infinity)
+				ip := strings.TrimSpace(helpers.Capture("inspect", "-f",
+					"{{range.NetworkSettings.Networks}}{{.IPAddress}}{{end}}", data.Labels().Get("old")))
+				data.Labels().Set("ip", ip)
+				oldID := strings.TrimSpace(helpers.Capture("inspect", "-f", "{{.Id}}", data.Labels().Get("old")))
+				helpers.Ensure(op, data.Labels().Get("old"))
+				helpers.Ensure("wait", data.Labels().Get("old"))
+				// Without the fix, the entry read last wins the address, and entries are read in ID order.
+				// So the new container must sort before the old one, or the test passes without the fix.
+				for attempt := 1; ; attempt++ {
+					newID := strings.TrimSpace(helpers.Capture("run", "-d", "--name", data.Labels().Get("new"),
+						"--network", network, "--ip", ip, testutil.CommonImage, "sleep", nerdtest.Infinity))
+					if newID < oldID || attempt == 20 {
+						break
+					}
+					helpers.Ensure("rm", "-f", data.Labels().Get("new"))
+				}
+			},
+			Cleanup: func(data test.Data, helpers test.Helpers) {
+				helpers.Anyhow("rm", "-f", data.Labels().Get("old"), data.Labels().Get("new"))
+			},
+			SubTests: []*test.Case{
+				{
+					Description: "peer /etc/hosts shows the new name for the address",
+					NoParallel:  true,
+					Command:     peerHosts,
+					Expected: func(data test.Data, helpers test.Helpers) *test.Expected {
+						return &test.Expected{
+							ExitCode: expect.ExitCodeSuccess,
+							Output: func(stdout string, t tig.T) {
+								for _, line := range strings.Split(stdout, "\n") {
+									fields := strings.Fields(line)
+									if len(fields) == 0 || fields[0] != data.Labels().Get("ip") {
+										continue
+									}
+									assert.Assert(t, slices.Contains(fields, data.Labels().Get("new")), line)
+									assert.Assert(t, !slices.Contains(fields, data.Labels().Get("old")), line)
+									return
+								}
+								t.Log("no line for " + data.Labels().Get("ip") + " in:\n" + stdout)
+								t.FailNow()
+							},
+						}
+					},
+				},
+				{
+					Description: "the old container starts again and is back in peer /etc/hosts",
+					NoParallel:  true,
+					Setup: func(data test.Data, helpers test.Helpers) {
+						helpers.Ensure("start", data.Labels().Get("old"))
+					},
+					Command: peerHosts,
+					Expected: func(data test.Data, helpers test.Helpers) *test.Expected {
+						return test.Expects(expect.ExitCodeSuccess, nil, expect.Contains(data.Labels().Get("old"), data.Labels().Get("new")))(data, helpers)
+					},
+				},
+			},
+		})
 	}
 
 	testCase.Run(t)
