@@ -732,8 +732,7 @@ func withNerdctlOCIHook(cmd string, args []string) (oci.SpecOpts, error) {
 	}
 
 	args = append([]string{cmd}, append(args, "internal", "oci-hook")...)
-	// sbin is appended for iptables https://github.com/containerd/nerdctl/discussions/1536
-	env := append(os.Environ(), "PATH="+os.Getenv("PATH")+":/usr/sbin:/sbin")
+	env := ociHookEnv()
 	return func(_ context.Context, _ oci.Client, _ *containers.Container, s *specs.Spec) error {
 		if s.Hooks == nil {
 			s.Hooks = &specs.Hooks{}
@@ -753,6 +752,27 @@ func withNerdctlOCIHook(cmd string, args []string) (oci.SpecOpts, error) {
 		})
 		return nil
 	}, nil
+}
+
+// ociHookEnv returns the environment for the nerdctl OCI hooks.
+//
+// Rootful containers created over SSH inherit the client's XDG_RUNTIME_DIR
+// (commonly /run/user/<uid>), which does not exist after a reboot until that
+// user logs in. containerd's AppArmor profile loader creates its temporary
+// file there, so the createRuntime hook fails with "unable to apply apparmor
+// profile" and restart-policy containers loop until the user logs in. Drop
+// XDG_RUNTIME_DIR for rootful containers so the loader falls back to the
+// system temp directory. Rootless containers keep it, as the rootless
+// runtime directory lives there.
+func ociHookEnv() []string {
+	env := os.Environ()
+	if !rootlessutil.IsRootless() {
+		env = slices.DeleteFunc(env, func(s string) bool {
+			return strings.HasPrefix(s, "XDG_RUNTIME_DIR=")
+		})
+	}
+	// sbin is appended for iptables https://github.com/containerd/nerdctl/discussions/1536
+	return append(env, "PATH="+os.Getenv("PATH")+":/usr/sbin:/sbin")
 }
 
 // withoutReservedLabels drops labels in the internal "nerdctl/" namespace. It runs
