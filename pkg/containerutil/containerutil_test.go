@@ -18,7 +18,11 @@ package containerutil
 
 import (
 	"reflect"
+	"syscall"
 	"testing"
+
+	containerd "github.com/containerd/containerd/v2/client"
+	"github.com/containerd/containerd/v2/core/runtime/restart"
 
 	"github.com/containerd/nerdctl/v2/pkg/labels"
 )
@@ -118,5 +122,94 @@ func TestGetContainerVolumes_Indexed(t *testing.T) {
 	}
 	if len(indexedResult) > 2 && indexedResult[2].Name != "vol-2" {
 		t.Errorf("Expected third volume to be named 'vol-2', got '%s'", indexedResult[2].Name)
+	}
+}
+
+func TestIsExplicitStopSignal(t *testing.T) {
+	const (
+		defaultStop   = "SIGTERM"
+		customStop    = "SIGINT"
+		unparsableSig = "not-a-signal"
+	)
+	stopSignal := func(value string) map[string]string {
+		return map[string]string{containerd.StopSignalLabel: value}
+	}
+	withPolicy := func(labels map[string]string, policy string) map[string]string {
+		labels[restart.PolicyLabel] = policy
+		return labels
+	}
+
+	tests := []struct {
+		name     string
+		signal   syscall.Signal
+		labels   map[string]string
+		explicit bool
+	}{
+		{
+			name:     "SIGKILL always suppresses the restart policy",
+			signal:   syscall.SIGKILL,
+			explicit: true,
+		},
+		{
+			name:     "SIGTERM is the default stop signal",
+			signal:   syscall.SIGTERM,
+			explicit: true,
+		},
+		{
+			name:     "any signal suppresses the restart policy when no stop signal is configured",
+			signal:   syscall.SIGHUP,
+			labels:   stopSignal(defaultStop),
+			explicit: true,
+		},
+		{
+			name:     "SIGKILL is explicit even when a custom stop signal is configured",
+			signal:   syscall.SIGKILL,
+			labels:   stopSignal(customStop),
+			explicit: true,
+		},
+		{
+			name:     "the configured stop signal is explicit",
+			signal:   syscall.SIGINT,
+			labels:   withPolicy(stopSignal(customStop), "always"),
+			explicit: true,
+		},
+		{
+			name:     "a non-stop signal keeps an always restart policy",
+			signal:   syscall.SIGHUP,
+			labels:   withPolicy(stopSignal(customStop), "always"),
+			explicit: false,
+		},
+		{
+			name:     "a non-stop signal keeps an on-failure restart policy",
+			signal:   syscall.SIGHUP,
+			labels:   withPolicy(stopSignal(customStop), "on-failure"),
+			explicit: false,
+		},
+		{
+			name:     "a non-stop signal suppresses an unless-stopped restart policy",
+			signal:   syscall.SIGHUP,
+			labels:   withPolicy(stopSignal(customStop), "unless-stopped"),
+			explicit: true,
+		},
+		{
+			name:     "a different signal is not explicit when a custom stop signal is configured",
+			signal:   syscall.SIGTERM,
+			labels:   withPolicy(stopSignal(customStop), "always"),
+			explicit: false,
+		},
+		{
+			name:     "an unparsable stop signal keeps the previous behaviour",
+			signal:   syscall.SIGHUP,
+			labels:   stopSignal(unparsableSig),
+			explicit: true,
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			if got := IsExplicitStopSignal(tc.signal, tc.labels); got != tc.explicit {
+				t.Errorf("IsExplicitStopSignal(%v, %v) = %v, want %v", tc.signal, tc.labels, got, tc.explicit)
+			}
+		})
 	}
 }

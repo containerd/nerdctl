@@ -85,9 +85,20 @@ func killContainer(ctx context.Context, container containerd.Container, signal s
 			containerutil.UpdateErrorLabel(ctx, container, err)
 		}
 	}()
-	if err := containerutil.UpdateExplicitlyStoppedLabel(ctx, container, true); err != nil {
+	// A signal that does not stop the container must not disable its restart
+	// policy. nerdctl used to set the label for every signal, so
+	// `kill --signal HUP` on a container with `--restart=always` and a custom
+	// stop signal left it without a restart policy even though it kept running.
+	containerLabels, err := container.Labels(ctx)
+	if err != nil {
 		return err
 	}
+	if containerutil.IsExplicitStopSignal(signal, containerLabels) {
+		if err := containerutil.UpdateExplicitlyStoppedLabel(ctx, container, true); err != nil {
+			return err
+		}
+	}
+
 	task, err := container.Task(ctx, cio.Load)
 	if err != nil {
 		return err

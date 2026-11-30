@@ -121,6 +121,48 @@ func UpdateExplicitlyStoppedLabel(ctx context.Context, container containerd.Cont
 	return container.Update(ctx, containerd.UpdateContainerOpts(opt))
 }
 
+// IsExplicitStopSignal reports whether sending sig should mark the container as
+// explicitly stopped, which is what suppresses its restart policy.
+//
+// Docker's killWithSignal is the reference. It disables the restart manager for
+// SIGKILL, and for any signal when no stop signal is configured. A signal that
+// matches a configured stop signal disables it as well. Any other signal only
+// counts as a manual stop, which the unless-stopped policy acts on.
+//
+// nerdctl stores SIGTERM as the stop signal even when none was configured, so a
+// SIGTERM stop signal is treated as the unconfigured case. When the label cannot
+// be read or parsed, true is returned to keep nerdctl's previous behaviour of
+// never restarting a container after a kill.
+func IsExplicitStopSignal(sig syscall.Signal, containerLabels map[string]string) bool {
+	if sig == syscall.SIGKILL {
+		return true
+	}
+	stopSignalLabel, ok := containerLabels[containerd.StopSignalLabel]
+	if !ok || stopSignalLabel == "" {
+		return true
+	}
+	stopSignal, err := signal.ParseSignal(stopSignalLabel)
+	if err != nil || stopSignal == syscall.SIGTERM {
+		return true
+	}
+	if sig == stopSignal {
+		return true
+	}
+	return restartPolicyName(containerLabels) == "unless-stopped"
+}
+
+func restartPolicyName(containerLabels map[string]string) string {
+	policy, ok := containerLabels[restart.PolicyLabel]
+	if !ok {
+		return ""
+	}
+	rp, err := restart.NewPolicy(policy)
+	if err != nil {
+		return ""
+	}
+	return rp.Name()
+}
+
 // UpdateErrorLabel updates the "nerdctl/error"
 // label of the container according to the container error.
 func UpdateErrorLabel(ctx context.Context, container containerd.Container, err error) error {
