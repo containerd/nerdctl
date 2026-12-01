@@ -707,6 +707,34 @@ func sysctlExists(key string) bool {
 	return err == nil
 }
 
+// hookEnv returns a copy of env suitable for the nerdctl OCI hook, with any
+// XDG_RUNTIME_DIR entry pointing to a non-existent directory removed.
+//
+// containerd's AppArmor profile loader (LoadDefaultProfile) writes its temp file
+// under os.Getenv("XDG_RUNTIME_DIR"). For rootful containers created over SSH,
+// that path (e.g. /run/user/0) does not exist after a reboot until the creating
+// user logs in again, so the hook fails to load the default profile and runc
+// aborts with "unable to apply apparmor profile". Dropping a stale
+// XDG_RUNTIME_DIR lets the loader fall back to os.TempDir(). See containerd/nerdctl#5377.
+func hookEnv(env []string) []string {
+	filtered := make([]string, 0, len(env))
+	for _, e := range env {
+		if strings.HasPrefix(e, "XDG_RUNTIME_DIR=") {
+			dir := strings.TrimPrefix(e, "XDG_RUNTIME_DIR=")
+			if dir == "" {
+				continue
+			}
+			if _, err := os.Stat(dir); err != nil {
+				// The directory is missing (e.g. after a reboot); omit the
+				// variable so the hook falls back to os.TempDir().
+				continue
+			}
+		}
+		filtered = append(filtered, e)
+	}
+	return filtered
+}
+
 func withNerdctlOCIHook(cmd string, args []string) (oci.SpecOpts, error) {
 	if rootlessutil.IsRootless() {
 		detachedNetNS, err := rootlessutil.DetachedNetNS()
@@ -733,7 +761,7 @@ func withNerdctlOCIHook(cmd string, args []string) (oci.SpecOpts, error) {
 
 	args = append([]string{cmd}, append(args, "internal", "oci-hook")...)
 	// sbin is appended for iptables https://github.com/containerd/nerdctl/discussions/1536
-	env := append(os.Environ(), "PATH="+os.Getenv("PATH")+":/usr/sbin:/sbin")
+	env := append(hookEnv(os.Environ()), "PATH="+os.Getenv("PATH")+":/usr/sbin:/sbin")
 	return func(_ context.Context, _ oci.Client, _ *containers.Container, s *specs.Spec) error {
 		if s.Hooks == nil {
 			s.Hooks = &specs.Hooks{}
