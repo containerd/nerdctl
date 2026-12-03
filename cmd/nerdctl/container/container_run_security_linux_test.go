@@ -193,18 +193,27 @@ func TestRunApparmor(t *testing.T) {
 		data.Labels().Set("attrCurrentPath", attrCurrentPath)
 	}
 
+	// With kernel.apparmor_restrict_unprivileged_unconfined=1 (Ubuntu's default), the kernel
+	// converts runc's change_onexec to the container profile into stacking, so the container
+	// process is labeled "<profile>//&unconfined" rather than "<profile>".
+	// The rules of the profile still apply; the default profile allows signals and ptrace for
+	// the stacked peer since containerd v2.4.3 (https://github.com/containerd/containerd/pull/14487).
+	// https://github.com/containerd/nerdctl/issues/5350
+	expectEnforced := func(data test.Data, helpers test.Helpers) *test.Expected {
+		return &test.Expected{
+			ExitCode: expect.ExitCodeSuccess,
+			Output: expect.Match(regexp.MustCompile(
+				"^" + regexp.QuoteMeta(data.Labels().Get("defaultProfile")) + "(//&unconfined)? \\(enforce\\)\n$")),
+		}
+	}
+
 	testCase.SubTests = []*test.Case{
 		{
 			Description: "default profile is enforced",
 			Command: func(data test.Data, helpers test.Helpers) test.TestableCommand {
 				return helpers.Command("run", "--rm", testutil.AlpineImage, "cat", data.Labels().Get("attrCurrentPath"))
 			},
-			Expected: func(data test.Data, helpers test.Helpers) *test.Expected {
-				return &test.Expected{
-					ExitCode: expect.ExitCodeSuccess,
-					Output:   expect.Equals(fmt.Sprintf("%s (enforce)\n", data.Labels().Get("defaultProfile"))),
-				}
-			},
+			Expected: expectEnforced,
 		},
 		{
 			Description: "explicit default profile is enforced",
@@ -212,12 +221,7 @@ func TestRunApparmor(t *testing.T) {
 				return helpers.Command("run", "--rm", "--security-opt", "apparmor="+data.Labels().Get("defaultProfile"),
 					testutil.AlpineImage, "cat", data.Labels().Get("attrCurrentPath"))
 			},
-			Expected: func(data test.Data, helpers test.Helpers) *test.Expected {
-				return &test.Expected{
-					ExitCode: expect.ExitCodeSuccess,
-					Output:   expect.Equals(fmt.Sprintf("%s (enforce)\n", data.Labels().Get("defaultProfile"))),
-				}
-			},
+			Expected: expectEnforced,
 		},
 		{
 			Description: "apparmor=unconfined",
