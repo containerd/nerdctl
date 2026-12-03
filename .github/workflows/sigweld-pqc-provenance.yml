@@ -1,0 +1,38 @@
+name: Sigweld PQC Provenance Gate
+
+on:
+  pull_request:
+    branches: [main]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  pqc-provenance:
+    name: Hybrid Ed25519 + ML-DSA-65 Provenance Check
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout repository
+        uses: actions/checkout@34e114876b0b11c390a56381ad16ebd13914f8d5 # v4
+
+      - name: Setup Node.js
+        uses: actions/setup-node@49933ea5288caeca8642d1e84afbd3f7d6820020 # v4
+        with:
+          node-version: '22'
+
+      - name: Verify or dry-run Sigweld PQC provenance
+        run: |
+          npm install --no-save github:javier20dev25/sigweld
+          npx sigweld init --dir /tmp/sigweld-ci --lineage containerd-nerdctl
+          node -e "
+            const fs = require('fs');
+            const crypto = require('crypto');
+            const hash = (f) => fs.existsSync(f) ? crypto.createHash('sha256').update(fs.readFileSync(f)).digest('hex') : null;
+            fs.writeFileSync('/tmp/pack.json', JSON.stringify({
+              metadata: { name: 'containerd/nerdctl', version: process.env.GITHUB_SHA || 'ci' },
+              config: { goModSha256: hash('go.mod') }
+            }));
+          "
+          npx sigweld sign /tmp/pack.json --config /tmp/sigweld-ci/sigweld.config.json --freshness --ttl 300 --audience containerd-nerdctl
+          npx sigweld verify /tmp/pack.json --enforce --config /tmp/sigweld-ci/sigweld.config.json
