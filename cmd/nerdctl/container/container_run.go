@@ -568,7 +568,10 @@ func runAction(cmd *cobra.Command, args []string) error {
 		in := brokerStdin
 		go func() {
 			defer close(streamed)
-			if err := session.Stream(streamCtx, in, con, nil); err != nil {
+			// Output goes to stdout, as on the legacy path: con is picked from
+			// stderr first, so writing there would ignore a redirected stdout.
+			// con is still what supplies raw mode, input and resizes.
+			if err := session.Stream(streamCtx, in, createOpt.Stdout, nil); err != nil {
 				// The broker went away without the container exiting. Report it:
 				// signalling detachC would make this look like the user pressing
 				// the detach keys, and the command would exit 0 while the
@@ -683,7 +686,12 @@ func runAction(cmd *cobra.Command, args []string) error {
 			return handleExit(status, err)
 		default:
 		}
-		return fmt.Errorf("the container attach session failed: %w", err)
+		// Only this session failed: the broker evicted it for falling behind,
+		// or went away, while the container kept running. Treat it like a
+		// detach so that --rm does not kill and delete a live workload because
+		// its viewer was lost.
+		isDetached = true
+		return fmt.Errorf("the container attach session failed, leaving container %s running: %w", id, err)
 	case status := <-statusC:
 		// Let the session drain what the broker still has queued. The container
 		// has exited, so this resolves as soon as the broker finishes reading

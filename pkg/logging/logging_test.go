@@ -20,10 +20,12 @@ import (
 	"bufio"
 	"bytes"
 	"context"
+	"encoding/json"
 	"errors"
 	"io"
 	"math/rand"
 	"os"
+	"path/filepath"
 	"strings"
 	"sync"
 	"testing"
@@ -33,6 +35,8 @@ import (
 
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/containerd/v2/core/runtime/v2/logging"
+
+	"github.com/containerd/nerdctl/v2/pkg/logging/loguri"
 )
 
 type MockDriver struct {
@@ -556,4 +560,25 @@ func TestLoggingProcessAdapterWithNoneDriverDoesNotStall(t *testing.T) {
 	case <-time.After(10 * time.Second):
 		t.Fatal("loggingProcessAdapter did not return")
 	}
+}
+
+// The CLI reads the broker opt-out through loguri.BrokerDisabled, which cannot
+// import this package. It has to see what loggerFunc sees in the log config, or
+// `start -a` would build a task for a broker the logging process never starts.
+func TestBrokerDisabledReadsTheLogConfig(t *testing.T) {
+	const ns, id = "testns", "testid"
+
+	for _, disabled := range []bool{false, true} {
+		dataStore := t.TempDir()
+		path := LogConfigFilePath(dataStore, ns, id)
+		assert.NilError(t, os.MkdirAll(filepath.Dir(path), 0o700))
+		b, err := json.Marshal(LogConfig{Driver: "json-file", DisableAttachBroker: disabled})
+		assert.NilError(t, err)
+		assert.NilError(t, os.WriteFile(path, b, 0o600))
+
+		assert.Equal(t, loguri.BrokerDisabled(dataStore, ns, id), disabled)
+	}
+
+	// A container created by nerdctl < 0.20 has no log config at all.
+	assert.Equal(t, loguri.BrokerDisabled(t.TempDir(), ns, id), false)
 }

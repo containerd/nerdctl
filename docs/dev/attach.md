@@ -33,7 +33,9 @@ It gains three things (`pkg/logging/broker_unix.go`):
 
 - **The container never blocks on a session.** Each session has a bounded queue;
   one that falls behind is disconnected. The goroutine reading the container's
-  stdio never waits on a consumer.
+  stdio never waits on a consumer. A foreground `run` whose session is
+  disconnected that way leaves the container running, as a detach would, even
+  with `--rm`.
 - **With no sessions attached the broker keeps draining.** Detaching therefore
   leaves the container running normally.
 - **There is no replay buffer.** `run` and `start -a` connect before the task

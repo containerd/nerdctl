@@ -170,7 +170,7 @@ type LogConfig struct {
 
 // LogConfigFilePath returns the path of log-config.json
 func LogConfigFilePath(dataStore, ns, id string) string {
-	return filepath.Join(dataStore, "containers", ns, id, "log-config.json")
+	return loguri.LogConfigFilePath(dataStore, ns, id)
 }
 
 // LoadLogConfig loads the log-config.json for the afferrent container store

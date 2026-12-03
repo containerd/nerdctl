@@ -1216,7 +1216,14 @@ func generateLogConfig(dataStore string, id string, logDriver string, logOpt []s
 	// container's stdio and serves attach sessions. With the broker switched
 	// off there is nothing to own it, so "none" short-circuits again and the
 	// container runs without a logging process at all, as it did before.
-	if u, err = url.Parse(logDriver); err == nil && (u.Scheme != "" || (disableAttachBroker && logDriver == "none")) {
+	//
+	// Except for a terminal container. Its detached task needs a process to
+	// own the console: the shim only creates one when the task IO asks for a
+	// terminal, which cio.NullIO does not, and it has no URI scheme for
+	// discarding console output. So it keeps the internal logging process,
+	// which drains the output through the "none" driver and, with the broker
+	// switched off, serves no sessions.
+	if u, err = url.Parse(logDriver); err == nil && (u.Scheme != "" || (disableAttachBroker && !terminal && logDriver == "none")) {
 		logConfig.LogURI = logDriver
 	} else {
 		logConfig.Driver = logDriver

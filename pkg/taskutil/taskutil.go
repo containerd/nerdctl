@@ -143,6 +143,17 @@ func NewTask(ctx context.Context, client *containerd.Client, container container
 		// The logging process owns the container's stdio; this session streams
 		// over the attach socket, the same way `nerdctl attach` does. This
 		// covers both a foreground `run -it` and `start -a` on a TTY container.
+		//
+		// The session reads its input from the console, so stdin has to be a
+		// TTY whenever this session is attached and interactive, as on the
+		// legacy paths below; otherwise redirected input would be ignored
+		// silently. A detached `start -i` reads nothing and stays exempt.
+		if opts.IsInteractive && (len(opts.AttachStreamOpt) != 0 || !opts.IsDetach) {
+			// FIXME: check IsTerminal on Windows too
+			if runtime.GOOS != "windows" && !term.IsTerminal(0) {
+				return nil, errors.New("the input device is not a TTY")
+			}
+		}
 		ioCreator, err = terminalBrokerIO(opts)
 		if err != nil {
 			return nil, err
@@ -169,12 +180,6 @@ func NewTask(ctx context.Context, client *containerd.Client, container container
 			ioCreator = cioutil.NewContainerIO(opts.Namespace, opts.LogURI, false, opts.StdinFIFO, streams.stdIn, streams.stdOut, streams.stdErr)
 		}
 
-	case opts.IsTerminal && opts.IsDetach && opts.LogURI == "none":
-		// "none" is the one log URI that is not a URI, so there is no logging
-		// process to hand the stdio to, and discarding it is what the driver
-		// asks for. Reachable only with the broker switched off, since "none"
-		// otherwise goes through the internal logging process.
-		ioCreator = cio.NullIO
 	case opts.IsTerminal && opts.IsDetach:
 		ioCreator, err = terminalBrokerIO(opts)
 		if err != nil {

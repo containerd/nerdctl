@@ -21,11 +21,14 @@
 package loguri
 
 import (
+	"encoding/json"
 	"net/url"
 	"os"
 	"path/filepath"
 	"runtime"
 	"strings"
+
+	"github.com/containerd/nerdctl/v2/pkg/internal/filesystem"
 )
 
 // MagicArgv1 is the magic argv1 for the containerd runtime v2 logging plugin
@@ -86,6 +89,42 @@ func BinaryPath(u *url.URL) string {
 		return strings.TrimPrefix(u.Path, "/")
 	}
 	return u.Path
+}
+
+// LogConfigFilePath returns the path of a container's log-config.json.
+//
+// It lives here rather than in pkg/logging so that BrokerDisabled can read the
+// same file the logging process reads.
+func LogConfigFilePath(dataStore, ns, id string) string {
+	return filepath.Join(dataStore, "containers", ns, id, "log-config.json")
+}
+
+// BrokerDisabled reports whether the container was created with the attach
+// broker switched off.
+//
+// That choice is recorded in the container's log config, and the logging
+// process spawned from the log URI reads it there to decide whether to serve
+// attach sessions. A client deciding whether to build a task for the broker has
+// to go by the same record. Going by its own flag alone, a container created
+// with the broker off and started without the flag would get a task whose
+// logging process never binds the socket the client then waits for.
+//
+// dataStore must be the one recorded in the log URI (see DataStore), which is
+// what the logging process gets in its argv. A log config that cannot be read
+// says nothing either way, and the logging process fails on it too.
+func BrokerDisabled(dataStore, ns, id string) bool {
+	data, err := filesystem.ReadFile(LogConfigFilePath(dataStore, ns, id))
+	if err != nil {
+		return false
+	}
+	var logConfig struct {
+		// The same field as logging.LogConfig.DisableAttachBroker.
+		DisableAttachBroker bool `json:"disableAttachBroker"`
+	}
+	if err := json.Unmarshal(data, &logConfig); err != nil {
+		return false
+	}
+	return logConfig.DisableAttachBroker
 }
 
 // DataStore returns the data store recorded in an internal log URI, or an empty

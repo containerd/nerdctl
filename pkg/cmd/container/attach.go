@@ -30,6 +30,7 @@ import (
 	containerd "github.com/containerd/containerd/v2/client"
 	"github.com/containerd/containerd/v2/pkg/cio"
 	"github.com/containerd/containerd/v2/pkg/oci"
+	"github.com/containerd/errdefs"
 	"github.com/containerd/log"
 
 	"github.com/containerd/nerdctl/v2/pkg/api/types"
@@ -69,7 +70,10 @@ func Attach(ctx context.Context, client *containerd.Client, req string, options 
 	defer func() {
 		containerLabels, err := container.Labels(ctx)
 		if err != nil {
-			log.G(ctx).WithError(err).Errorf("failed to getting container labels: %s", err)
+			// Already removed, e.g. by the `run --rm` this session watched.
+			if !errdefs.IsNotFound(err) {
+				log.G(ctx).WithError(err).Errorf("failed to getting container labels: %s", err)
+			}
 			return
 		}
 		rm, err := containerutil.DecodeContainerRmOptLabel(containerLabels[labels.ContainerAutoRemove])
@@ -343,7 +347,15 @@ func attachSession(
 func exitResult(ctx context.Context, task containerd.Task, status containerd.ExitStatus, sessionErr error) (containerd.Status, error) {
 	cStatus, err := task.Status(ctx)
 	if err != nil {
-		return cStatus, err
+		if !errdefs.IsNotFound(err) {
+			return cStatus, err
+		}
+		// Another session, such as the foreground `run --rm`, deleted the task
+		// after the same exit while this one was still draining. The exit is
+		// already in hand, so it is still the answer. cStatus stays unknown:
+		// whoever deleted the task owns the cleanup, and the deferred
+		// auto-remove in Attach must not race it.
+		cStatus = containerd.Status{}
 	}
 	code, _, err := status.Result()
 	if err != nil {

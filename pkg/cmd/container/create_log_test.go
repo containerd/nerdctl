@@ -70,3 +70,22 @@ func TestGenerateLogConfigNoneFollowsTheBroker(t *testing.T) {
 	assert.NilError(t, err)
 	assert.Equal(t, logConfig.LogURI, "none")
 }
+
+// A detached terminal container needs a process to own its console, even when
+// its output is discarded and the broker is off: the shim creates the console
+// only for task IO that asks for a terminal, and offers no URI that discards
+// it. So "none" keeps the internal logging process there, and the log config
+// tells that process not to serve sessions.
+func TestGenerateLogConfigNoneKeepsTheLoggerForTerminal(t *testing.T) {
+	const ns, id = "testns", "testid"
+
+	dataStore := stateDirFor(t, ns, id)
+	logConfig, err := generateLogConfig(dataStore, id, "none", nil, ns, "", true, true)
+	assert.NilError(t, err)
+	assert.Equal(t, logConfig.Driver, "none")
+	assert.Assert(t, logConfig.LogURI != "none", "expected the internal log URI, got %q", logConfig.LogURI)
+
+	loaded, err := logging.LoadLogConfig(dataStore, ns, id)
+	assert.NilError(t, err)
+	assert.Equal(t, loaded.DisableAttachBroker, true)
+}

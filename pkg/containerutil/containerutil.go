@@ -273,10 +273,15 @@ func Start(ctx context.Context, container containerd.Container, isAttach bool, i
 		attachStreamOpt = []string{"STDOUT", "STDERR"}
 	}
 	// As in the run path: only for a URI that runs this binary, and not when
-	// the operator has switched the broker off.
+	// the operator has switched the broker off. Unlike run, the container was
+	// created by an earlier invocation, whose choice is what its logging
+	// process goes by, so a broker switched off at creation counts too.
 	dataStore := ""
 	if !cfg.DisableAttachBroker && loguri.IsInternal(logURI) {
 		dataStore = loguri.DataStore(logURI)
+		if loguri.BrokerDisabled(dataStore, namespace, container.ID()) {
+			dataStore = ""
+		}
 	}
 
 	// Only an interactive terminal container gets a stdin FIFO, as in the run
