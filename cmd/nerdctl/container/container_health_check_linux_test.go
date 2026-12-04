@@ -1072,6 +1072,23 @@ func TestHealthCheck_StopDoesNotWaitOnCleanup(t *testing.T) {
 			},
 			Expected: test.Expects(expect.ExitCodeSuccess, nil, nil),
 		},
+		{
+			Description: "--health-cmd",
+			Setup: func(data test.Data, helpers test.Helpers) {
+				helpers.Ensure("run", "-d", "--name", data.Identifier(),
+					"--health-cmd", "echo healthy", "--health-interval", "1s",
+					testutil.CommonImage, "sleep", nerdtest.Infinity)
+			},
+			Cleanup: func(data test.Data, helpers test.Helpers) {
+				helpers.Anyhow("rm", "-f", data.Identifier())
+			},
+			Command: func(data test.Data, helpers test.Helpers) test.TestableCommand {
+				cmd := helpers.Command("stop", "--time=0", data.Identifier())
+				cmd.WithTimeout(2 * time.Second)
+				return cmd
+			},
+			Expected: test.Expects(expect.ExitCodeSuccess, nil, nil),
+		},
 	}
 	testCase.Run(t)
 }

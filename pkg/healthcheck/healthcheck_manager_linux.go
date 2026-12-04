@@ -22,6 +22,7 @@ import (
 	"os"
 	"os/exec"
 	"strings"
+	"sync"
 	"time"
 
 	"github.com/coreos/go-systemd/v22/dbus"
@@ -220,23 +221,11 @@ func ForceRemoveTransientHealthCheckFiles(ctx context.Context, containerID strin
 		}
 		defer conn.Close()
 
-		// Stop timer with timeout
-		go func() {
-			stopSystemdUnit(ctx, timeoutCtx, conn, timer)
-		}()
-
-		// Stop service with timeout
-		go func() {
-			stopSystemdUnit(ctx, timeoutCtx, conn, service)
-		}()
-
-		// Wait a short time for operations to complete, but don't block indefinitely
-		select {
-		case <-time.After(3 * time.Second):
-			log.G(ctx).Debugf("force cleanup operations completed for container %s", containerID)
-		case <-timeoutCtx.Done():
-			log.G(ctx).Warnf("force cleanup timed out for container %s", containerID)
-		}
+		// stopSystemdUnit returns by the deadline of timeoutCtx, so this wait is bounded.
+		var wg sync.WaitGroup
+		wg.Go(func() { stopSystemdUnit(ctx, timeoutCtx, conn, timer) })
+		wg.Go(func() { stopSystemdUnit(ctx, timeoutCtx, conn, service) })
+		wg.Wait()
 	}()
 
 	// Wait for the cleanup goroutine to finish or timeout
