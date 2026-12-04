@@ -40,11 +40,12 @@ import (
 	"github.com/containerd/log"
 
 	"github.com/containerd/nerdctl/v2/pkg/internal/filesystem"
+	"github.com/containerd/nerdctl/v2/pkg/logging/loguri"
 )
 
 const (
 	// MagicArgv1 is the magic argv1 for the containerd runtime v2 logging plugin mode.
-	MagicArgv1 = "_NERDCTL_INTERNAL_LOGGING"
+	MagicArgv1 = loguri.MagicArgv1
 	LogPath    = "log-path"
 	MaxSize    = "max-size"
 	MaxFile    = "max-file"
@@ -152,11 +153,29 @@ type LogConfig struct {
 	Opts    map[string]string `json:"opts,omitempty"`
 	LogURI  string            `json:"-"`
 	Address string            `json:"address"`
+	// Terminal records whether the container was created with a terminal, so
+	// that the logging process knows whether its output is a single stream
+	// without asking containerd. It is written by the CLI, which knows -t, and
+	// read before the process signals readiness to the shim, which is on the
+	// critical path of creating the task.
+	Terminal bool `json:"terminal,omitempty"`
+	// OpenStdin records whether the container was created with -i. A later
+	// `nerdctl start` reads it, so that a terminal container keeps a stdin for
+	// attach sessions however it is started, as with docker. The logging
+	// process does not use it.
+	OpenStdin bool `json:"openStdin,omitempty"`
+	// DisableAttachBroker records that the container was created with the
+	// attach broker switched off, so that the logging process does not take
+	// ownership of its stdio either. Without it the switch would leave a
+	// detached container serving attach sessions, which is the opposite of
+	// backing the change out. It is written by the CLI, because the flag is
+	// not visible to this process.
+	DisableAttachBroker bool `json:"disableAttachBroker,omitempty"`
 }
 
 // LogConfigFilePath returns the path of log-config.json
 func LogConfigFilePath(dataStore, ns, id string) string {
-	return filepath.Join(dataStore, "containers", ns, id, "log-config.json")
+	return loguri.LogConfigFilePath(dataStore, ns, id)
 }
 
 // LoadLogConfig loads the log-config.json for the afferrent container store
@@ -283,7 +302,76 @@ type ContainerWaitFunc func(ctx context.Context, address string, config *logging
 // container wait after the wait channel delivered an error instead of an exit.
 const containerWaitRetryDelay = 1 * time.Second
 
-func loggingProcessAdapter(ctx context.Context, driver Driver, dataStore, address string, getContainerWait ContainerWaitFunc, config *logging.Config) error {
+// exitConfirmTimeout bounds how long the logging process waits, after the
+// container's stdio has ended, for containerd to confirm the container exited.
+// Only a confirmed exit is announced to attached sessions.
+const exitConfirmTimeout = 2 * time.Second
+
+const (
+	// exitDrainQuiet is how long the container's stdio has to stay idle, once
+	// the container has exited, before the readers are cancelled: no reader
+	// handling a chunk, and nothing new read.
+	//
+	// Cancelling straight away loses output. A cancelled reader returns
+	// ErrCanceled from its next Read whatever is still buffered (see
+	// cancelreader's Read), and the exit can be reported before that buffer is
+	// empty: a reader may still be handing a chunk to a slow log driver, and
+	// for a terminal container the shim is still copying the console into the
+	// pipe when it reports the exit.
+	exitDrainQuiet = 100 * time.Millisecond
+	// exitDrainTimeout bounds that wait. Together with the broker's own flush
+	// on close it has to stay under attachmux.DrainTimeout, or a client would
+	// give up on a session that is still delivering the container's output.
+	exitDrainTimeout = 2 * time.Second
+)
+
+// waitForStdioDrain returns once the container's stdio has been idle for
+// exitDrainQuiet, or after exitDrainTimeout. busy counts the readers handling
+// a chunk, and copied the bytes read so far.
+func waitForStdioDrain(ctx context.Context, busy *atomic.Int32, copied *atomic.Int64) {
+	ticker := time.NewTicker(exitDrainQuiet / 10)
+	defer ticker.Stop()
+	deadline := time.Now().Add(exitDrainTimeout)
+	quietSince := time.Now()
+	last := copied.Load()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			if cur := copied.Load(); cur != last || busy.Load() > 0 {
+				last = cur
+				quietSince = now
+			} else if now.Sub(quietSince) >= exitDrainQuiet {
+				return
+			}
+			if now.After(deadline) {
+				log.G(ctx).Warn("the container's output was still arriving after it exited; the rest may be missing")
+				return
+			}
+		}
+	}
+}
+
+// loggingProcessAdapter reads the container's stdio and hands it to the log
+// driver. When tee is non-nil, it also receives every chunk exactly as it was
+// read, before any line splitting: that is what feeds attached sessions, which
+// must see partial lines and terminal escape sequences unchanged.
+//
+// stop, when non-nil, is called as soon as the container's stdio has been read
+// and before the driver's PostProcess, so that attached sessions learn about
+// the exit without waiting for a slow log driver. Its argument says whether the
+// container is known to have exited; reading the stdio to the end does not on
+// its own establish that.
+func loggingProcessAdapter(
+	ctx context.Context,
+	driver Driver,
+	dataStore, address string,
+	getContainerWait ContainerWaitFunc,
+	config *logging.Config,
+	tee func(stream string, p []byte),
+	stop func(exited bool),
+) error {
 	if err := driver.PreProcess(ctx, dataStore, config); err != nil {
 		return err
 	}
@@ -307,6 +395,9 @@ func loggingProcessAdapter(ctx context.Context, driver Driver, dataStore, addres
 	// task has already exited and been removed" when it sees a missing task.
 	var copiedBytes atomic.Int64
 	outputSeen := func() bool { return copiedBytes.Load() > 0 }
+	// busy counts the readers handing a chunk on rather than waiting in Read.
+	// With copiedBytes it tells the exit path whether the stdio has drained.
+	var busy atomic.Int32
 
 	stdout := make(chan string, 10000)
 	stderr := make(chan string, 10000)
@@ -336,14 +427,18 @@ func loggingProcessAdapter(ctx context.Context, driver Driver, dataStore, addres
 		}
 	}
 
-	var wg sync.WaitGroup
+	// readers counts the goroutines reading the container's stdio; driverWG the
+	// one draining the log driver's queue. They are separate so that the attach
+	// sessions can be told the container is gone as soon as its output has been
+	// read, without waiting for a slow or network-backed driver.
+	var readers, driverWG sync.WaitGroup
 
 	// processStream reads a container stdio FIFO directly and emits its output
 	// split into newline-terminated lines. Complete lines are emitted as they are
 	// read; a trailing fragment without a newline is buffered until more output
 	// arrives (so a long line is not split) and emitted when the stream ends.
 	processStream := func(stream string, reader io.Reader, dataChan chan string) {
-		defer wg.Done()
+		defer readers.Done()
 		if !isSync {
 			defer close(dataChan)
 		}
@@ -365,6 +460,13 @@ func loggingProcessAdapter(ctx context.Context, driver Driver, dataStore, addres
 		for {
 			nr, err := reader.Read(buf)
 			if nr > 0 {
+				// Counted until the chunk has been handed on, which can take
+				// a while with a slow driver: the exit path below must not
+				// cancel this reader while there may be more behind it.
+				busy.Add(1)
+				if tee != nil {
+					tee(stream, buf[:nr])
+				}
 				copiedBytes.Add(int64(nr))
 				pending = append(pending, buf[:nr]...)
 				emitLines()
@@ -377,6 +479,7 @@ func loggingProcessAdapter(ctx context.Context, driver Driver, dataStore, addres
 					emit(stream, string(pending))
 					pending = pending[:0]
 				}
+				busy.Add(-1)
 			}
 			if err != nil {
 				emitLines()
@@ -392,16 +495,20 @@ func loggingProcessAdapter(ctx context.Context, driver Driver, dataStore, addres
 			}
 		}
 	}
-	wg.Add(2)
+	readers.Add(2)
 	go processStream(streamStdout, stdoutR, stdout)
 	go processStream(streamStderr, stderrR, stderr)
 	if !isSync {
-		wg.Add(1)
+		driverWG.Add(1)
 		go func() {
-			defer wg.Done()
+			defer driverWG.Done()
 			driver.Process(stdout, stderr)
 		}()
 	}
+	// containerExited is closed once containerd has reported the exit. It is
+	// what distinguishes "the container is gone" from "this process is being
+	// shut down", which reach the readers the same way.
+	containerExited := make(chan struct{})
 	go func() {
 		// Wait for the container to exit, then cancel the readers. containerd
 		// keeps the stdio FIFO write ends open (so the container can be
@@ -435,10 +542,39 @@ func loggingProcessAdapter(ctx context.Context, driver Driver, dataStore, addres
 			case <-time.After(containerWaitRetryDelay):
 			}
 		}
+		// Reached only by the break above, that is only on a clean status. A
+		// Wait RPC failure arrives on the same channel as a synthetic
+		// ExitStatus, and the two returns inside the loop leave the goroutine
+		// without coming here, so a failure is never announced to attached
+		// sessions, which would treat it as proof of an exit and stop
+		// streaming.
+		close(containerExited)
+		// Let the readers take what the container wrote before it exited.
+		// Cancelling them now would drop whatever is still buffered.
+		waitForStdioDrain(ctx, &busy, &copiedBytes)
 		stdoutR.Cancel()
 		stderrR.Cancel()
 	}()
-	wg.Wait()
+	readers.Wait()
+	if stop != nil {
+		// Announce the exit to the attached sessions now that the container's
+		// output has all been read. A session waiting for the broker's exit
+		// message while the driver drains would give up and report a failure
+		// for a container that ran fine.
+		//
+		// The readers can also end on EOF a moment before the goroutine above
+		// observes the exit, so wait briefly rather than sampling. On the normal
+		// path that goroutine is what cancelled them, so this is already closed.
+		exited := false
+		select {
+		case <-containerExited:
+			exited = true
+		case <-time.After(exitConfirmTimeout):
+			log.G(ctx).Debug("the container stdio ended without a confirmed exit")
+		}
+		stop(exited)
+	}
+	driverWG.Wait()
 	return driver.PostProcess()
 }
 
@@ -467,11 +603,32 @@ func loggerFunc(dataStore string) (logging.LoggerFunc, error) {
 			// stopped and the driver has finished processing all output,
 			// so that waiting log viewers can be signalled when the process is complete.
 			return filesystem.WithLock(loggerLock, func() error {
+				// Whether the container's output is a single terminal stream
+				// or separate stdout and stderr was recorded by the CLI, which
+				// knows -t. Asking containerd here instead would put a connect
+				// and two RPCs on the critical path of creating the task: the
+				// shim blocks on ready() below.
+				//
+				// Both are left nil when the container was created with the
+				// broker switched off: the adapter then logs without owning the
+				// stdio, as it did before multi-session attach.
+				var (
+					tee        func(stream string, p []byte)
+					stopBroker func(exited bool)
+				)
+				if !logConfig.DisableAttachBroker {
+					tee, stopBroker = startBroker(ctx, dataStore, config.Namespace, config.ID, logConfig.Terminal)
+					// The adapter calls this itself with the right answer; this
+					// is the belt and braces for the paths that never reach it,
+					// and claims nothing about the container.
+					defer stopBroker(false)
+				}
+
 				if err := ready(); err != nil {
 					return err
 				}
 				// getContainerWait is extracted as parameter to allow mocking in tests.
-				return loggingProcessAdapter(ctx, driver, dataStore, logConfig.Address, getContainerWait, config)
+				return loggingProcessAdapter(ctx, driver, dataStore, logConfig.Address, getContainerWait, config, tee, stopBroker)
 			})
 		} else if !errors.Is(err, os.ErrNotExist) {
 			// the file does not exist if the container was created with nerdctl < 0.20
