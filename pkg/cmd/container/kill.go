@@ -34,6 +34,7 @@ import (
 
 	"github.com/containerd/nerdctl/v2/pkg/api/types"
 	"github.com/containerd/nerdctl/v2/pkg/clientutil"
+	"github.com/containerd/nerdctl/v2/pkg/config"
 	"github.com/containerd/nerdctl/v2/pkg/containerutil"
 	"github.com/containerd/nerdctl/v2/pkg/healthcheck"
 	"github.com/containerd/nerdctl/v2/pkg/idutil/containerwalker"
@@ -64,7 +65,7 @@ func Kill(ctx context.Context, client *containerd.Client, reqs []string, options
 			if err := cleanupNetwork(ctx, found.Container, options.GOptions); err != nil {
 				return fmt.Errorf("unable to cleanup network for container: %s, %q", found.Req, err)
 			}
-			if err := killContainer(ctx, found.Container, parsedSignal); err != nil {
+			if err := killContainer(ctx, found.Container, parsedSignal, (*config.Config)(&options.GOptions)); err != nil {
 				if errdefs.IsNotFound(err) {
 					fmt.Fprintf(options.Stderr, "No such container: %s\n", found.Req)
 					os.Exit(1)
@@ -79,7 +80,7 @@ func Kill(ctx context.Context, client *containerd.Client, reqs []string, options
 	return walker.WalkAll(ctx, reqs, true)
 }
 
-func killContainer(ctx context.Context, container containerd.Container, signal syscall.Signal) (err error) {
+func killContainer(ctx context.Context, container containerd.Container, signal syscall.Signal, cfg *config.Config) (err error) {
 	defer func() {
 		if err != nil {
 			containerutil.UpdateErrorLabel(ctx, container, err)
@@ -113,7 +114,7 @@ func killContainer(ctx context.Context, container containerd.Container, signal s
 	}
 
 	// Clean up healthcheck systemd units
-	if err := healthcheck.RemoveTransientHealthCheckFiles(ctx, container); err != nil {
+	if err := healthcheck.RemoveTransientHealthCheckFiles(ctx, container, cfg); err != nil {
 		log.G(ctx).Warnf("failed to clean up healthcheck units for container %s: %s", container.ID(), err)
 	}
 
