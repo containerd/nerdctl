@@ -34,7 +34,7 @@ func systemdUserManagerControlGroup(ctx context.Context) (string, error) {
 	}
 	defer conn.Close()
 
-	property, err := conn.GetManagerProperty("ControlGroup")
+	property, err := conn.GetManagerPropertyContext(ctx, "ControlGroup")
 	if err != nil {
 		return "", fmt.Errorf("getting systemd user manager ControlGroup: %w", err)
 	}

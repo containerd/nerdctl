@@ -55,7 +55,7 @@ require (
 	github.com/containernetworking/cni v1.3.1 //gomodjail:unconfined
 	github.com/containernetworking/plugins v1.10.0 //gomodjail:unconfined
 	github.com/coreos/go-iptables v0.8.0 //gomodjail:unconfined
-	github.com/coreos/go-systemd/v22 v22.7.0 //gomodjail:unconfined
+	github.com/coreos/go-systemd/v22 v22.8.0 //gomodjail:unconfined
 	github.com/cyphar/filepath-securejoin v0.7.0 //gomodjail:unconfined
 	github.com/distribution/reference v0.6.0
 	github.com/fahedouch/go-logrotate v0.3.0 //gomodjail:unconfined
