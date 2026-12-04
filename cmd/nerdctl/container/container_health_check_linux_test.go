@@ -1049,6 +1049,33 @@ func TestHealthCheck_SystemdIntegration_Basic(t *testing.T) {
 	testCase.Run(t)
 }
 
+// TestHealthCheck_StopDoesNotWaitOnCleanup checks that stop returns once the
+// healthcheck cleanup is done, well within the 3 seconds the cleanup allows its
+// systemd calls.
+func TestHealthCheck_StopDoesNotWaitOnCleanup(t *testing.T) {
+	testCase := nerdtest.Setup()
+
+	testCase.SubTests = []*test.Case{
+		{
+			Description: "--no-healthcheck",
+			Setup: func(data test.Data, helpers test.Helpers) {
+				helpers.Ensure("run", "-d", "--name", data.Identifier(), "--no-healthcheck",
+					testutil.CommonImage, "sleep", nerdtest.Infinity)
+			},
+			Cleanup: func(data test.Data, helpers test.Helpers) {
+				helpers.Anyhow("rm", "-f", data.Identifier())
+			},
+			Command: func(data test.Data, helpers test.Helpers) test.TestableCommand {
+				cmd := helpers.Command("stop", "--time=0", data.Identifier())
+				cmd.WithTimeout(2 * time.Second)
+				return cmd
+			},
+			Expected: test.Expects(expect.ExitCodeSuccess, nil, nil),
+		},
+	}
+	testCase.Run(t)
+}
+
 func TestHealthCheck_GlobalFlags(t *testing.T) {
 	testCase := nerdtest.Setup()
 	testCase.Require = require.Not(nerdtest.Docker)
