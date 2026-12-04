@@ -160,9 +160,9 @@ func Decode(stdout, stderr io.Writer, r io.Reader, timestamps bool, since string
 		if err := dec.Decode(&e); err == io.EOF {
 			break
 		} else if err != nil {
-			line, err := io.ReadAll(dec.Buffered())
-			if err != nil {
-				return nil, err
+			line, readErr := io.ReadAll(dec.Buffered())
+			if readErr != nil {
+				return nil, readErr
 			}
 			return line, err
 		}
