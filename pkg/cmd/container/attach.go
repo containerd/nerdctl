@@ -184,8 +184,15 @@ func Attach(ctx context.Context, client *containerd.Client, req string, options 
 		// logging process was handed in its argv and derives the socket path
 		// from. Resolving it again here could differ over a symlinked
 		// --data-root.
+		//
+		// The marker is all that is checked here, not loguri.IsInternal. That
+		// asks whether spawning the URI would run this binary, which matters
+		// before a task exists. Here the logging process is already running,
+		// possibly from another installation or a binary since upgraded or
+		// removed, and only its socket can say whether it serves sessions: the
+		// handshake refuses a protocol this client cannot read.
 		dataStore := loguri.DataStore(brokerURI)
-		if dataStore == "" || !loguri.IsInternal(brokerURI) {
+		if dataStore == "" {
 			return fmt.Errorf("cannot attach to container %s: its stdio is owned by %q", req, brokerURI)
 		}
 		socketPath := attachmux.SocketPath(dataStore, options.GOptions.Namespace, container.ID())

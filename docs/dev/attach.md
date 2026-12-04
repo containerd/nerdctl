@@ -49,6 +49,16 @@ It gains three things (`pkg/logging/broker_unix.go`):
 directory per task, so those paths change across restarts and another process
 cannot derive them.
 
+A terminal container gets that FIFO when it was created with `-i`. The CLI
+records that in the log config as `openStdin`, so `nerdctl start` wires the
+stdin whether or not that particular start attaches it, as docker does. `start
+-i` still adds one to a container created without `-i`.
+
+The broker opens the write end in the background, once the shim has opened the
+read end, while sessions can already be connected. Input that arrives before
+then is held, up to a bound, and written ahead of anything later. It is dropped
+only once it is clear that the container has no stdin.
+
 For a terminal container the containerd shim copies the stdin FIFO into the pty
 regardless of the stdout URI scheme
 (`cmd/containerd-shim-runc-v2/runc/platform.go`, `CopyConsole`), which is what
@@ -107,10 +117,19 @@ and the socket is the only way in.
 
 Not every URI-owned container has a reachable socket. A detached container has
 had URI stdio since long before this change, on every platform, so one created by
-an older nerdctl or running where the transport is not implemented reports that
-its stdio is owned by a process nerdctl cannot reach. `nerdctl attach` fails
-there today too, inside `fifo.OpenFifo` on a path spelled `binary://...`; only
-the message is new.
+an older nerdctl or running where the transport is not implemented has no socket
+to connect to, and `nerdctl attach` reports that. It fails there today too,
+inside `fifo.OpenFifo` on a path spelled `binary://...`; only the message is new.
+A URI without nerdctl's marker belongs to somebody else's logging binary and is
+refused without dialling.
+
+Which binary the URI names does not matter to `nerdctl attach`. That is what
+`run` and `start` check before creating a task, because spawning an older
+nerdctl would run code with no broker in it. By the time `attach` looks, the
+logging process is already running, possibly from another installation or from
+a binary that has since been upgraded or removed, and only its socket can say
+whether it serves sessions. The handshake refuses a protocol newer than the
+client understands.
 
 The classification and the IO construction happen in the same `container.Task`
 call. Splitting them would leave a window in which the restart monitor replaces

@@ -74,6 +74,8 @@ func startBroker(ctx context.Context, dataStore, ns, id string, tty bool) (func(
 		w, err := openStdinWriter(serveCtx, stdinPath)
 		if err != nil {
 			log.G(ctx).WithError(err).Debugf("the container has no stdin at %q, attached sessions are output only", stdinPath)
+			// Drop what the sessions typed while this was being found out.
+			broker.NoStdin()
 			return
 		}
 		if !broker.SetStdin(w) {

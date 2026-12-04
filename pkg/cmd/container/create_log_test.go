@@ -43,7 +43,7 @@ func TestGenerateLogConfigRecordsDisableAttachBroker(t *testing.T) {
 
 	for _, disabled := range []bool{false, true} {
 		dataStore := stateDirFor(t, ns, id)
-		logConfig, err := generateLogConfig(dataStore, id, "json-file", nil, ns, "", disabled, false)
+		logConfig, err := generateLogConfig(dataStore, id, "json-file", nil, ns, "", disabled, false, false)
 		assert.NilError(t, err)
 		assert.Equal(t, logConfig.DisableAttachBroker, disabled)
 
@@ -61,12 +61,12 @@ func TestGenerateLogConfigRecordsDisableAttachBroker(t *testing.T) {
 func TestGenerateLogConfigNoneFollowsTheBroker(t *testing.T) {
 	const ns, id = "testns", "testid"
 
-	logConfig, err := generateLogConfig(stateDirFor(t, ns, id), id, "none", nil, ns, "", false, false)
+	logConfig, err := generateLogConfig(stateDirFor(t, ns, id), id, "none", nil, ns, "", false, false, false)
 	assert.NilError(t, err)
 	assert.Equal(t, logConfig.Driver, "none")
 	assert.Assert(t, logConfig.LogURI != "none", "expected the internal log URI, got %q", logConfig.LogURI)
 
-	logConfig, err = generateLogConfig(stateDirFor(t, ns, id), id, "none", nil, ns, "", true, false)
+	logConfig, err = generateLogConfig(stateDirFor(t, ns, id), id, "none", nil, ns, "", true, false, false)
 	assert.NilError(t, err)
 	assert.Equal(t, logConfig.LogURI, "none")
 }
@@ -80,7 +80,7 @@ func TestGenerateLogConfigNoneKeepsTheLoggerForTerminal(t *testing.T) {
 	const ns, id = "testns", "testid"
 
 	dataStore := stateDirFor(t, ns, id)
-	logConfig, err := generateLogConfig(dataStore, id, "none", nil, ns, "", true, true)
+	logConfig, err := generateLogConfig(dataStore, id, "none", nil, ns, "", true, true, false)
 	assert.NilError(t, err)
 	assert.Equal(t, logConfig.Driver, "none")
 	assert.Assert(t, logConfig.LogURI != "none", "expected the internal log URI, got %q", logConfig.LogURI)
@@ -88,4 +88,22 @@ func TestGenerateLogConfigNoneKeepsTheLoggerForTerminal(t *testing.T) {
 	loaded, err := logging.LoadLogConfig(dataStore, ns, id)
 	assert.NilError(t, err)
 	assert.Equal(t, loaded.DisableAttachBroker, true)
+}
+
+// `nerdctl start` gives a terminal container a stdin for attach sessions only
+// if it knows the container was created with -i, which it reads back from the
+// log config.
+func TestGenerateLogConfigRecordsOpenStdin(t *testing.T) {
+	const ns, id = "testns", "testid"
+
+	for _, openStdin := range []bool{false, true} {
+		dataStore := stateDirFor(t, ns, id)
+		logConfig, err := generateLogConfig(dataStore, id, "json-file", nil, ns, "", false, true, openStdin)
+		assert.NilError(t, err)
+		assert.Equal(t, logConfig.OpenStdin, openStdin)
+
+		loaded, err := logging.LoadLogConfig(dataStore, ns, id)
+		assert.NilError(t, err)
+		assert.Equal(t, loaded.OpenStdin, openStdin)
+	}
 }

@@ -93,38 +93,47 @@ func BinaryPath(u *url.URL) string {
 
 // LogConfigFilePath returns the path of a container's log-config.json.
 //
-// It lives here rather than in pkg/logging so that BrokerDisabled can read the
-// same file the logging process reads.
+// It lives here rather than in pkg/logging so that LoadCreateSettings can read
+// the same file the logging process reads.
 func LogConfigFilePath(dataStore, ns, id string) string {
 	return filepath.Join(dataStore, "containers", ns, id, "log-config.json")
 }
 
-// BrokerDisabled reports whether the container was created with the attach
-// broker switched off.
-//
-// That choice is recorded in the container's log config, and the logging
-// process spawned from the log URI reads it there to decide whether to serve
-// attach sessions. A client deciding whether to build a task for the broker has
-// to go by the same record. Going by its own flag alone, a container created
-// with the broker off and started without the flag would get a task whose
-// logging process never binds the socket the client then waits for.
+// CreateSettings is what the CLI recorded in a container's log config at
+// creation that a later `nerdctl start` needs to wire the container's stdio the
+// same way. The fields mirror those of logging.LogConfig.
+type CreateSettings struct {
+	// DisableAttachBroker is set when the container was created with the
+	// attach broker switched off. The logging process spawned from the log URI
+	// reads it to decide whether to serve attach sessions, so a client deciding
+	// whether to build a task for the broker has to go by the same record.
+	// Going by its own flag alone, a container created with the broker off and
+	// started without the flag would get a task whose logging process never
+	// binds the socket the client then waits for.
+	DisableAttachBroker bool `json:"disableAttachBroker"`
+	// OpenStdin is set when the container was created with -i. A terminal
+	// container then gets a stdin for attach sessions whether or not this
+	// particular start attaches one, as with docker.
+	OpenStdin bool `json:"openStdin"`
+}
+
+// LoadCreateSettings reads the settings recorded for a container at creation.
 //
 // dataStore must be the one recorded in the log URI (see DataStore), which is
 // what the logging process gets in its argv. A log config that cannot be read
-// says nothing either way, and the logging process fails on it too.
-func BrokerDisabled(dataStore, ns, id string) bool {
+// says nothing either way, so it yields the zero value: a container created by
+// nerdctl < 0.20 has none, and for any other the logging process fails on it
+// too.
+func LoadCreateSettings(dataStore, ns, id string) CreateSettings {
+	var settings CreateSettings
 	data, err := filesystem.ReadFile(LogConfigFilePath(dataStore, ns, id))
 	if err != nil {
-		return false
+		return CreateSettings{}
 	}
-	var logConfig struct {
-		// The same field as logging.LogConfig.DisableAttachBroker.
-		DisableAttachBroker bool `json:"disableAttachBroker"`
+	if err := json.Unmarshal(data, &settings); err != nil {
+		return CreateSettings{}
 	}
-	if err := json.Unmarshal(data, &logConfig); err != nil {
-		return false
-	}
-	return logConfig.DisableAttachBroker
+	return settings
 }
 
 // DataStore returns the data store recorded in an internal log URI, or an empty

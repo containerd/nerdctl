@@ -159,6 +159,11 @@ type LogConfig struct {
 	// read before the process signals readiness to the shim, which is on the
 	// critical path of creating the task.
 	Terminal bool `json:"terminal,omitempty"`
+	// OpenStdin records whether the container was created with -i. A later
+	// `nerdctl start` reads it, so that a terminal container keeps a stdin for
+	// attach sessions however it is started, as with docker. The logging
+	// process does not use it.
+	OpenStdin bool `json:"openStdin,omitempty"`
 	// DisableAttachBroker records that the container was created with the
 	// attach broker switched off, so that the logging process does not take
 	// ownership of its stdio either. Without it the switch would leave a
@@ -302,6 +307,52 @@ const containerWaitRetryDelay = 1 * time.Second
 // Only a confirmed exit is announced to attached sessions.
 const exitConfirmTimeout = 2 * time.Second
 
+const (
+	// exitDrainQuiet is how long the container's stdio has to stay idle, once
+	// the container has exited, before the readers are cancelled: no reader
+	// handling a chunk, and nothing new read.
+	//
+	// Cancelling straight away loses output. A cancelled reader returns
+	// ErrCanceled from its next Read whatever is still buffered (see
+	// cancelreader's Read), and the exit can be reported before that buffer is
+	// empty: a reader may still be handing a chunk to a slow log driver, and
+	// for a terminal container the shim is still copying the console into the
+	// pipe when it reports the exit.
+	exitDrainQuiet = 100 * time.Millisecond
+	// exitDrainTimeout bounds that wait. Together with the broker's own flush
+	// on close it has to stay under attachmux.DrainTimeout, or a client would
+	// give up on a session that is still delivering the container's output.
+	exitDrainTimeout = 2 * time.Second
+)
+
+// waitForStdioDrain returns once the container's stdio has been idle for
+// exitDrainQuiet, or after exitDrainTimeout. busy counts the readers handling
+// a chunk, and copied the bytes read so far.
+func waitForStdioDrain(ctx context.Context, busy *atomic.Int32, copied *atomic.Int64) {
+	ticker := time.NewTicker(exitDrainQuiet / 10)
+	defer ticker.Stop()
+	deadline := time.Now().Add(exitDrainTimeout)
+	quietSince := time.Now()
+	last := copied.Load()
+	for {
+		select {
+		case <-ctx.Done():
+			return
+		case now := <-ticker.C:
+			if cur := copied.Load(); cur != last || busy.Load() > 0 {
+				last = cur
+				quietSince = now
+			} else if now.Sub(quietSince) >= exitDrainQuiet {
+				return
+			}
+			if now.After(deadline) {
+				log.G(ctx).Warn("the container's output was still arriving after it exited; the rest may be missing")
+				return
+			}
+		}
+	}
+}
+
 // loggingProcessAdapter reads the container's stdio and hands it to the log
 // driver. When tee is non-nil, it also receives every chunk exactly as it was
 // read, before any line splitting: that is what feeds attached sessions, which
@@ -344,6 +395,9 @@ func loggingProcessAdapter(
 	// task has already exited and been removed" when it sees a missing task.
 	var copiedBytes atomic.Int64
 	outputSeen := func() bool { return copiedBytes.Load() > 0 }
+	// busy counts the readers handing a chunk on rather than waiting in Read.
+	// With copiedBytes it tells the exit path whether the stdio has drained.
+	var busy atomic.Int32
 
 	stdout := make(chan string, 10000)
 	stderr := make(chan string, 10000)
@@ -406,6 +460,10 @@ func loggingProcessAdapter(
 		for {
 			nr, err := reader.Read(buf)
 			if nr > 0 {
+				// Counted until the chunk has been handed on, which can take
+				// a while with a slow driver: the exit path below must not
+				// cancel this reader while there may be more behind it.
+				busy.Add(1)
 				if tee != nil {
 					tee(stream, buf[:nr])
 				}
@@ -421,6 +479,7 @@ func loggingProcessAdapter(
 					emit(stream, string(pending))
 					pending = pending[:0]
 				}
+				busy.Add(-1)
 			}
 			if err != nil {
 				emitLines()
@@ -490,6 +549,9 @@ func loggingProcessAdapter(
 		// sessions, which would treat it as proof of an exit and stop
 		// streaming.
 		close(containerExited)
+		// Let the readers take what the container wrote before it exited.
+		// Cancelling them now would drop whatever is still buffered.
+		waitForStdioDrain(ctx, &busy, &copiedBytes)
 		stdoutR.Cancel()
 		stderrR.Cancel()
 	}()

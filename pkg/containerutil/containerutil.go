@@ -277,9 +277,11 @@ func Start(ctx context.Context, container containerd.Container, isAttach bool, i
 	// created by an earlier invocation, whose choice is what its logging
 	// process goes by, so a broker switched off at creation counts too.
 	dataStore := ""
+	var created loguri.CreateSettings
 	if !cfg.DisableAttachBroker && loguri.IsInternal(logURI) {
 		dataStore = loguri.DataStore(logURI)
-		if loguri.BrokerDisabled(dataStore, namespace, container.ID()) {
+		created = loguri.LoadCreateSettings(dataStore, namespace, container.ID())
+		if created.DisableAttachBroker {
 			dataStore = ""
 		}
 	}
@@ -287,8 +289,14 @@ func Start(ctx context.Context, container containerd.Container, isAttach bool, i
 	// Only an interactive terminal container gets a stdin FIFO, as in the run
 	// path: the broker's second writer would keep a non-terminal container from
 	// ever seeing EOF on its stdin.
+	//
+	// Interactive means created with -i, not only started with it. The stdin
+	// is there for every attach session for as long as the task runs, so a
+	// container created with -it keeps it under a plain `start` too, or after
+	// `run -dit`, stop and start, as with docker. `start -i` still adds one to
+	// a container created without -i, as it did before.
 	stdinFIFO := ""
-	if isInteractive && isTerminal && dataStore != "" {
+	if (isInteractive || created.OpenStdin) && isTerminal && dataStore != "" {
 		path := cioutil.StdinFIFOPath(dataStore, namespace, container.ID())
 		if err := cioutil.CreateStdinFIFO(path); err != nil {
 			log.G(ctx).WithError(err).Debug("failed to create the stdin FIFO, the broker is disabled for this container")

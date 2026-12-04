@@ -38,6 +38,11 @@ const (
 	// while a frame can be up to maxPayload, so counting frames also puts no
 	// real ceiling on memory in the logging process.
 	maxQueuedBytes = 4 << 20
+	// maxPendingStdin bounds the input held for a container whose stdin has not
+	// been opened yet. It is meant for typeahead and a short paste; the owner
+	// stops trying to open the FIFO within a bounded time, after which the
+	// held input is dropped.
+	maxPendingStdin = 64 << 10
 	// defaultQueueDepth caps the channel itself, as a backstop against a flood
 	// of tiny frames. maxQueuedBytes is what normally decides.
 	defaultQueueDepth = 4096
@@ -74,6 +79,13 @@ type Broker struct {
 	// or later by SetStdin, and taken back by Close. It is guarded by mu so
 	// that closing and installing cannot interleave.
 	stdin io.WriteCloser
+	// stdinSettled records that whether the container has a stdin is known:
+	// it was given to NewBroker or SetStdin, or NoStdin or Close was called.
+	// Until then input is held in pendingStdin instead of being dropped, so
+	// that what a session types right after connecting is not lost while the
+	// owner is still opening the FIFO. Both are guarded by mu.
+	stdinSettled bool
+	pendingStdin []byte
 
 	// writers tracks the per-session writer goroutines so that Close can flush
 	// what is queued before the process is torn down.
@@ -159,7 +171,7 @@ func (s *session) close() { s.closeWith(nil) }
 //
 // stdin is the write end of the container's stdin and may be nil, either
 // because the container has none or because it is not known yet; SetStdin
-// installs it later. The Broker holds it open for the container's lifetime,
+// installs it later, or NoStdin says there is none. The Broker holds it open for the container's lifetime,
 // which is what makes detaching leave the container running, and closes it only
 // in Close.
 //
@@ -169,9 +181,10 @@ func (s *session) close() { s.closeWith(nil) }
 // closing the container's stdin is a task operation, not a broker one.
 func NewBroker(tty bool, stdin io.WriteCloser) *Broker {
 	return &Broker{
-		tty:      tty,
-		stdin:    stdin,
-		sessions: map[*session]struct{}{},
+		tty:          tty,
+		stdin:        stdin,
+		stdinSettled: stdin != nil,
+		sessions:     map[*session]struct{}{},
 	}
 }
 
@@ -312,6 +325,8 @@ func (b *Broker) Close(exited bool) {
 	// wins it and is closed here.
 	stdin := b.stdin
 	b.stdin = nil
+	b.stdinSettled = true
+	b.pendingStdin = nil
 	b.mu.Unlock()
 
 	// The exit is handed over before stdin is released, and that order matters.
@@ -367,13 +382,59 @@ func (b *Broker) Close(exited bool) {
 // Stdin arrives late because whether the container has one at all can only be
 // established by opening the FIFO, which the owner has to do off the path that
 // reads the container's output. See pkg/logging/broker_unix.go.
+//
+// Input the sessions sent in the meantime is written to w first. stdinWriteMu
+// is held across that write, so a session's later input, which takes the same
+// lock to write, cannot overtake it.
 func (b *Broker) SetStdin(w io.WriteCloser) bool {
+	b.stdinWriteMu.Lock()
+	defer b.stdinWriteMu.Unlock()
+
 	b.mu.Lock()
-	defer b.mu.Unlock()
 	if b.closed || b.stdin != nil {
+		b.mu.Unlock()
 		return false
 	}
 	b.stdin = w
+	b.stdinSettled = true
+	pending := b.pendingStdin
+	b.pendingStdin = nil
+	b.mu.Unlock()
+
+	// Outside mu, for the reason readLoop gives: the write can block on a FIFO
+	// the container is not reading, and Close must still be able to take the
+	// descriptor and close it under this write.
+	if len(pending) > 0 {
+		if _, err := w.Write(pending); err != nil {
+			log.L.WithError(err).Debug("attachmux: failed to write early input to the container stdin")
+		}
+	}
+	return true
+}
+
+// NoStdin records that the container has no stdin, so the input held for it is
+// dropped, along with any that arrives later. The owner calls it when it gives
+// up opening the container's stdin FIFO.
+func (b *Broker) NoStdin() {
+	b.mu.Lock()
+	defer b.mu.Unlock()
+	if b.stdin == nil {
+		b.stdinSettled = true
+		b.pendingStdin = nil
+	}
+}
+
+// holdStdin keeps input that arrived before the container's stdin is known,
+// up to maxPendingStdin bytes, and reports whether it did. b.mu must be held.
+func (b *Broker) holdStdin(p []byte) bool {
+	if b.stdinSettled {
+		return false
+	}
+	if len(b.pendingStdin)+len(p) > maxPendingStdin {
+		log.L.Debug("attachmux: dropping input sent before the container stdin was opened, too much is already held")
+		return false
+	}
+	b.pendingStdin = append(b.pendingStdin, p...)
 	return true
 }
 
@@ -459,8 +520,16 @@ func (b *Broker) readLoop(s *session) {
 			// and taken away by Close while it is running, so it is read under
 			// mu. The write itself is held only by stdinWriteMu: taking mu
 			// across a write that can block on a full FIFO would hang Close.
+			//
+			// Until the container's stdin is known, the input is held rather
+			// than dropped: `run -it` and `start -ai` start forwarding as soon
+			// as they connect, which can be before the owner has opened the
+			// FIFO, and typeahead would otherwise vanish.
 			b.mu.Lock()
 			w := b.stdin
+			if w == nil {
+				b.holdStdin(payload)
+			}
 			b.mu.Unlock()
 			if w == nil {
 				continue

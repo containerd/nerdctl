@@ -372,6 +372,45 @@ func TestAttachToDetachedContainer(t *testing.T) {
 	testCase.Run(t)
 }
 
+// TestAttachToContainerCreatedInteractive covers a container created with -it
+// and started by a plain `start`, which attaches nothing. As with docker, the
+// container keeps the stdin it was created with, so a later attach session can
+// type into it.
+func TestAttachToContainerCreatedInteractive(t *testing.T) {
+	testCase := nerdtest.Setup()
+
+	testCase.Cleanup = func(data test.Data, helpers test.Helpers) {
+		helpers.Anyhow("rm", "-f", data.Identifier())
+	}
+
+	testCase.Setup = func(data test.Data, helpers test.Helpers) {
+		helpers.Ensure("create", "-it", "--name", data.Identifier(), testutil.CommonImage)
+		helpers.Ensure("start", data.Identifier())
+		time.Sleep(time.Second)
+	}
+
+	testCase.Command = func(data test.Data, helpers test.Helpers) test.TestableCommand {
+		cmd := helpers.Command("attach", data.Identifier())
+		cmd.WithPseudoTTY()
+		cmd.Feed(strings.NewReader("echo created${NON}interactive\n"))
+		cmd.WithFeeder(func() io.Reader {
+			time.Sleep(2 * time.Second)
+			// ctrl+p ctrl+q
+			return bytes.NewReader([]byte{16, 17})
+		})
+		return cmd
+	}
+
+	testCase.Expected = func(data test.Data, helpers test.Helpers) *test.Expected {
+		return &test.Expected{
+			ExitCode: 1,
+			Output:   expect.Contains("createdinteractive"),
+		}
+	}
+
+	testCase.Run(t)
+}
+
 // TestAttachAfterDetachKeepsContainerResponsive covers the case where the
 // foreground session leaves: the container must keep producing output for a
 // session that attaches afterwards, rather than stalling on stdio nobody reads.

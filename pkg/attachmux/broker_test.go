@@ -269,12 +269,8 @@ func TestBrokerAcceptsStdinAfterASessionConnects(t *testing.T) {
 	// The owner opens the container's stdin FIFO off the path that reads its
 	// output, so stdin can arrive after sessions are already streaming. A
 	// session that connected first still has to reach the container once it
-	// does.
-	//
-	// Input sent before stdin is installed is dropped rather than buffered,
-	// which readLoop documents, but a test cannot pin that down: net.Pipe
-	// reports a write as complete once the peer has read the bytes, not once
-	// readLoop has acted on them, so SetStdin can always land in between.
+	// does. Input sent before that is covered by
+	// TestBrokerHoldsInputSentBeforeStdin.
 	b := NewBroker(false, nil)
 	conn := connect(t, b)
 	waitSessions(t, b, 1)
@@ -294,6 +290,103 @@ func TestBrokerAcceptsStdinAfterASessionConnects(t *testing.T) {
 		time.Sleep(10 * time.Millisecond)
 	}
 	t.Fatalf("stdin did not reach the broker, got %q", stdin.String())
+}
+
+// waitHeld blocks until the broker holds n bytes of input for a stdin it does
+// not have yet, or fails the test. It is what tells the test that readLoop has
+// acted on a frame, which a write on net.Pipe does not.
+func waitHeld(t *testing.T, b *Broker, n int) {
+	t.Helper()
+
+	deadline := time.Now().Add(5 * time.Second)
+	for time.Now().Before(deadline) {
+		b.mu.Lock()
+		held := len(b.pendingStdin)
+		b.mu.Unlock()
+		if held == n {
+			return
+		}
+		time.Sleep(5 * time.Millisecond)
+	}
+	t.Fatalf("expected %d bytes of input held", n)
+}
+
+func sendStdin(t *testing.T, conn net.Conn, p string) {
+	t.Helper()
+
+	frame, err := EncodeFrame(StreamStdin, []byte(p))
+	assert.NilError(t, err)
+	_, err = conn.Write(frame)
+	assert.NilError(t, err)
+}
+
+func waitStdin(t *testing.T, stdin *syncBuffer, want string) {
+	t.Helper()
+
+	for range 100 {
+		if stdin.String() == want {
+			return
+		}
+		time.Sleep(10 * time.Millisecond)
+	}
+	t.Fatalf("expected the container stdin to get %q, got %q", want, stdin.String())
+}
+
+// TestBrokerHoldsInputSentBeforeStdin covers typeahead. `run -it` and
+// `start -ai` forward input as soon as they connect, which can be before the
+// owner has opened the container's stdin FIFO. That input has to reach the
+// container once it does, ahead of anything typed later.
+func TestBrokerHoldsInputSentBeforeStdin(t *testing.T) {
+	t.Parallel()
+
+	b := NewBroker(true, nil)
+	conn := connect(t, b)
+	waitSessions(t, b, 1)
+
+	sendStdin(t, conn, "early ")
+	waitHeld(t, b, len("early "))
+
+	stdin := &syncBuffer{}
+	assert.Equal(t, b.SetStdin(stdin), true)
+	sendStdin(t, conn, "late")
+
+	waitStdin(t, stdin, "early late")
+}
+
+// Once the owner knows there is no stdin, the held input has nowhere to go and
+// is dropped, rather than reaching a stdin installed later.
+func TestBrokerDropsHeldInputWithoutStdin(t *testing.T) {
+	t.Parallel()
+
+	b := NewBroker(true, nil)
+	conn := connect(t, b)
+	waitSessions(t, b, 1)
+
+	sendStdin(t, conn, "early")
+	waitHeld(t, b, len("early"))
+
+	b.NoStdin()
+	waitHeld(t, b, 0)
+
+	stdin := &syncBuffer{}
+	assert.Equal(t, b.SetStdin(stdin), true)
+	sendStdin(t, conn, "late")
+
+	waitStdin(t, stdin, "late")
+}
+
+// The held input is bounded: a session cannot grow the logging process's
+// memory by typing into a container whose stdin never opens.
+func TestBrokerBoundsHeldInput(t *testing.T) {
+	t.Parallel()
+
+	b := NewBroker(true, nil)
+	b.mu.Lock()
+	defer b.mu.Unlock()
+
+	assert.Equal(t, b.holdStdin(make([]byte, maxPendingStdin)), true)
+	assert.Equal(t, b.holdStdin([]byte("x")), false)
+	assert.Equal(t, len(b.pendingStdin), maxPendingStdin)
 }
 
 // failingWriter models the container's stdin FIFO after the container stopped
