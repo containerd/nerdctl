@@ -160,6 +160,12 @@ func Create(ctx context.Context, client *containerd.Client, args []string, netMa
 		withCDIDevices(options.CDIDevices...),
 	)
 
+	// withDeviceCgroupRules has to run after CDI injection: a CDI device can
+	// carry permissions narrower than "rwm" (for example a read-only
+	// /dev/net/tun mapping), and the fallback defaults are only appended for
+	// devices the spec does not already grant.
+	opts = append(opts, withDeviceCgroupRules(internalLabels.deviceCgroupRules))
+
 	if _, err := referenceutil.Parse(args[0]); errors.Is(err, referenceutil.ErrLoadOCIArchiveRequired) {
 		imageRef := args[0]
 
@@ -689,11 +695,16 @@ func withDefaultUnprivilegedPortSysctl() oci.SpecOpts {
 			s.Linux.Sysctl = make(map[string]string)
 		}
 
-		if _, exists := s.Linux.Sysctl[key]; !exists {
+		if _, exists := s.Linux.Sysctl[key]; !exists && sysctlExists(key) {
 			s.Linux.Sysctl[key] = "0"
 		}
 		return nil
 	}
+}
+
+func sysctlExists(key string) bool {
+	_, err := os.Stat(filepath.Join("/proc/sys", strings.ReplaceAll(key, ".", "/")))
+	return err == nil
 }
 
 func withNerdctlOCIHook(cmd string, args []string) (oci.SpecOpts, error) {
@@ -868,6 +879,9 @@ type internalLabels struct {
 
 	// label for device mapping set by the --device flag
 	deviceMapping []dockercompat.DeviceMapping
+
+	// rules parsed from --device-cgroup-rule, applied after CDI injection
+	deviceCgroupRules []specs.LinuxDeviceCgroup
 
 	user string
 

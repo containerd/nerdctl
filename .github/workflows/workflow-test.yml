@@ -36,8 +36,8 @@ jobs:
       timeout: 10
       go-version: 1.26
       windows-cni-version: v0.3.3
-      linux-cni-version: v1.9.1
-      linux-cni-sha: b98f74a0f8522f0a83867178729c1aa70f2158f90c45a2ca8fa791db1c76b303
+      linux-cni-version: v1.10.0
+      linux-cni-sha: ce8603d6a1bd448efba5bd6dc44f38dce349f821aa57e1bb354b52628ebf1853
 
   # This job builds the dependency target of the test-image for all supported architectures and cache it in GHA
   build-dependencies:
@@ -153,6 +153,6 @@ jobs:
       no-hyperv: ${{ matrix.canary && true || false }}
       go-version: 1.26
       windows-cni-version: v0.3.3
-      docker-version: 5:29.9.2-1~ubuntu.26.04~resolute
-      windows-containerd-version: 2.4.2
-      windows-containerd-sha: cae2a5caf41b32ebb9b741461c163e36ebfa1a9afea8d47c66b66a27b1eb2303
+      docker-version: 5:29.10.1-1~ubuntu.26.04~resolute
+      windows-containerd-version: 2.4.3
+      windows-containerd-sha: 5bfd01a0f19604b6d8e06cdeeed5bb9add98eb72c3dc1a13533d0f35ce673966
