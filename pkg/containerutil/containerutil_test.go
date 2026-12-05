@@ -18,7 +18,10 @@ package containerutil
 
 import (
 	"reflect"
+	"syscall"
 	"testing"
+
+	containerd "github.com/containerd/containerd/v2/client"
 
 	"github.com/containerd/nerdctl/v2/pkg/labels"
 )
@@ -118,5 +121,51 @@ func TestGetContainerVolumes_Indexed(t *testing.T) {
 	}
 	if len(indexedResult) > 2 && indexedResult[2].Name != "vol-2" {
 		t.Errorf("Expected third volume to be named 'vol-2', got '%s'", indexedResult[2].Name)
+	}
+}
+
+func TestGetSignal(t *testing.T) {
+	cases := []struct {
+		name   string
+		val    string
+		labels map[string]string
+		want   syscall.Signal
+	}{
+		{
+			name:   "explicit signal overrides label",
+			val:    "SIGINT",
+			labels: map[string]string{containerd.StopSignalLabel: "USR2"},
+			want:   syscall.SIGINT,
+		},
+		{
+			name:   "container label used when flag empty",
+			val:    "",
+			labels: map[string]string{containerd.StopSignalLabel: "USR2"},
+			want:   syscall.SIGUSR2,
+		},
+		{
+			name:   "empty label falls back to SIGTERM",
+			val:    "",
+			labels: map[string]string{containerd.StopSignalLabel: ""},
+			want:   syscall.SIGTERM,
+		},
+		{
+			name:   "missing label falls back to SIGTERM",
+			val:    "",
+			labels: map[string]string{},
+			want:   syscall.SIGTERM,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.name, func(t *testing.T) {
+			got, err := getSignal(tc.val, tc.labels)
+			if err != nil {
+				t.Fatalf("unexpected error: %v", err)
+			}
+			if got != tc.want {
+				t.Fatalf("expected %v, got %v", tc.want, got)
+			}
+		})
 	}
 }

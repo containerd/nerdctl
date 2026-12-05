@@ -368,3 +368,87 @@ func TestRunRestartStatusLabel(t *testing.T) {
 
 	testCase.Run(t)
 }
+
+func TestRunRestartWithKillAndStopSignal(t *testing.T) {
+	cases := []struct {
+		desc          string
+		stopSignal    string
+		restartPolicy string
+		wantRunning   bool
+	}{
+		{
+			desc:          "always with custom stop signal keeps running after non-stop signal kill",
+			stopSignal:    "USR2",
+			restartPolicy: "always",
+			wantRunning:   true,
+		},
+		{
+			desc:          "unless-stopped with custom stop signal stays stopped after non-stop signal kill",
+			stopSignal:    "USR2",
+			restartPolicy: "unless-stopped",
+			wantRunning:   false,
+		},
+		{
+			desc:          "always without custom stop signal stays stopped after non-stop signal kill",
+			restartPolicy: "always",
+			wantRunning:   false,
+		},
+	}
+
+	for _, tc := range cases {
+		t.Run(tc.desc, func(t *testing.T) {
+			testCase := nerdtest.Setup()
+			testCase.Setup = func(data test.Data, helpers test.Helpers) {
+				args := []string{"run", "-d", "--restart=" + tc.restartPolicy, "--name", data.Identifier()}
+				if tc.stopSignal != "" {
+					args = append(args, "--stop-signal="+tc.stopSignal)
+				}
+				args = append(args, testutil.AlpineImage, "sh", "-c", "trap '' HUP; trap 'exit 1' USR1; while :; do sleep 1; done")
+				helpers.Ensure(args...)
+
+				// Allow the shell process inside the container to install its signal traps.
+				time.Sleep(1 * time.Second)
+				initial := nerdtest.InspectContainer(helpers, data.Identifier())
+				assert.Assert(helpers.T(), initial.State != nil && initial.State.Pid > 0)
+				data.Labels().Set("initialPid", strconv.Itoa(initial.State.Pid))
+			}
+			testCase.Cleanup = func(data test.Data, helpers test.Helpers) {
+				helpers.Anyhow("rm", "-f", data.Identifier())
+			}
+			testCase.Command = func(data test.Data, helpers test.Helpers) test.TestableCommand {
+				helpers.Ensure("kill", "-s", "HUP", data.Identifier())
+				helpers.Ensure("exec", data.Identifier(), "kill", "-USR1", "1")
+
+				initialPid, _ := strconv.Atoi(data.Labels().Get("initialPid"))
+				if tc.wantRunning {
+					deadline := time.Now().Add(30 * time.Second)
+					for time.Now().Before(deadline) {
+						inspect := nerdtest.InspectContainer(helpers, data.Identifier())
+						if inspect.State != nil && inspect.State.Running && inspect.State.Pid != initialPid && inspect.RestartCount >= 1 {
+							break
+						}
+						time.Sleep(200 * time.Millisecond)
+					}
+				} else {
+					nerdtest.EnsureContainerExited(helpers, data.Identifier(), -1)
+					time.Sleep(2 * time.Second)
+				}
+				return helpers.Command("inspect", data.Identifier())
+			}
+			testCase.Expected = func(data test.Data, helpers test.Helpers) *test.Expected {
+				return &test.Expected{
+					ExitCode: expect.ExitCodeSuccess,
+					Output: expect.JSON([]dockercompat.Container{}, func(dc []dockercompat.Container, t tig.T) {
+						assert.Equal(t, 1, len(dc))
+						assert.Assert(t, dc[0].State != nil)
+						assert.Equal(t, dc[0].State.Running, tc.wantRunning)
+						if tc.wantRunning {
+							assert.Assert(t, dc[0].RestartCount >= 1)
+						}
+					}),
+				}
+			}
+			testCase.Run(t)
+		})
+	}
+}

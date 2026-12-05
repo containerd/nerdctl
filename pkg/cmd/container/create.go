@@ -32,6 +32,7 @@ import (
 	"strings"
 
 	dockercliopts "github.com/docker/cli/opts"
+	"github.com/moby/sys/signal"
 	"github.com/opencontainers/runtime-spec/specs-go"
 
 	containerd "github.com/containerd/containerd/v2/client"
@@ -545,7 +546,6 @@ func generateRootfsOpts(args []string, id string, ensured *imgutil.EnsuredImage,
 		cOpts = append(cOpts,
 			containerd.WithImage(ensured.Image),
 			containerd.WithSnapshotter(ensured.Snapshotter),
-			containerd.WithImageStopSignal(ensured.Image, "SIGTERM"),
 		)
 
 		if len(ensured.ImageConfig.Env) == 0 {
@@ -817,18 +817,19 @@ func parseKVStringsMapFromLogOpt(logOpt []string, logDriver string) (map[string]
 }
 
 func withStop(stopSignal string, stopTimeout int, ensuredImage *imgutil.EnsuredImage) containerd.NewContainerOpts {
-	return func(ctx context.Context, _ *containerd.Client, c *containers.Container) error {
+	return func(_ context.Context, _ *containerd.Client, c *containers.Container) error {
 		if c.Labels == nil {
 			c.Labels = make(map[string]string)
 		}
-		var err error
-		if ensuredImage != nil {
-			stopSignal, err = containerd.GetOCIStopSignal(ctx, ensuredImage.Image, stopSignal)
-			if err != nil {
+		if stopSignal == "" && ensuredImage != nil {
+			stopSignal = ensuredImage.ImageConfig.StopSignal
+		}
+		if stopSignal != "" {
+			if _, err := signal.ParseSignal(stopSignal); err != nil {
 				return err
 			}
+			c.Labels[containerd.StopSignalLabel] = stopSignal
 		}
-		c.Labels[containerd.StopSignalLabel] = stopSignal
 		if stopTimeout != 0 {
 			c.Labels[labels.StopTimeout] = strconv.Itoa(stopTimeout)
 		}
