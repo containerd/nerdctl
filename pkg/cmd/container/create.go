@@ -546,6 +546,7 @@ func generateRootfsOpts(args []string, id string, ensured *imgutil.EnsuredImage,
 		cOpts = append(cOpts,
 			containerd.WithImage(ensured.Image),
 			containerd.WithSnapshotter(ensured.Snapshotter),
+			containerd.WithImageStopSignal(ensured.Image, "SIGTERM"),
 		)
 
 		if len(ensured.ImageConfig.Env) == 0 {
@@ -829,6 +830,9 @@ func withStop(stopSignal string, stopTimeout int, ensuredImage *imgutil.EnsuredI
 				return err
 			}
 			c.Labels[containerd.StopSignalLabel] = stopSignal
+			c.Labels[labels.StopSignal] = stopSignal
+		} else {
+			c.Labels[containerd.StopSignalLabel] = "SIGTERM"
 		}
 		if stopTimeout != 0 {
 			c.Labels[labels.StopTimeout] = strconv.Itoa(stopTimeout)
