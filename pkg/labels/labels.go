@@ -106,6 +106,11 @@ const (
 	// MountsKeyFormat is used to dynamically store individual mounts
 	MountsKeyFormat = Prefix + "mounts.%d"
 
+	// StopSignal stores an explicitly configured stop signal (from CLI --stop-signal,
+	// systemd mode, or the image's STOPSIGNAL) so kill can distinguish it from the
+	// default SIGTERM written to containerd's StopSignalLabel.
+	StopSignal = Prefix + "stop-signal"
+
 	// StopTimeout is seconds to wait for stop a container.
 	StopTimeout = Prefix + "stop-timeout"
 

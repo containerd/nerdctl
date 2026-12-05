@@ -92,7 +92,20 @@ func shouldUpdateExplicitlyStopped(containerLabels map[string]string, sig syscal
 	if sig == syscall.SIGKILL {
 		return true, nil
 	}
-	stopSigStr := containerLabels[containerd.StopSignalLabel]
+	stopSigStr := containerLabels[labels.StopSignal]
+	if stopSigStr == "" && containerLabels[containerd.StopSignalLabel] != "" {
+		// Fall back to containerd's StopSignalLabel for containers created before
+		// labels.StopSignal existed: a non-SIGTERM value could only come from an
+		// explicit --stop-signal, systemd mode, or image STOPSIGNAL.
+		legacy := containerLabels[containerd.StopSignalLabel]
+		legacySig, err := signal.ParseSignal(legacy)
+		if err != nil {
+			return false, err
+		}
+		if legacySig != syscall.SIGTERM {
+			stopSigStr = legacy
+		}
+	}
 	if stopSigStr == "" {
 		return true, nil
 	}

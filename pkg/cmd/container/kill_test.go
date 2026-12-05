@@ -54,6 +54,15 @@ func TestShouldUpdateExplicitlyStopped(t *testing.T) {
 			want:   true,
 		},
 		{
+			name: "default SIGTERM StopSignalLabel without explicit StopSignal with always policy and SIGHUP marks stopped",
+			labels: map[string]string{
+				containerd.StopSignalLabel: "SIGTERM",
+				restart.PolicyLabel:        "always",
+			},
+			sig:  syscall.SIGHUP,
+			want: true,
+		},
+		{
 			name:   "no stop signal with unless-stopped policy and SIGHUP marks stopped",
 			labels: map[string]string{restart.PolicyLabel: "unless-stopped"},
 			sig:    syscall.SIGHUP,
@@ -63,6 +72,7 @@ func TestShouldUpdateExplicitlyStopped(t *testing.T) {
 			name: "custom stop signal USR2 with always policy and SIGHUP does not mark stopped",
 			labels: map[string]string{
 				containerd.StopSignalLabel: "USR2",
+				labels.StopSignal:          "USR2",
 				restart.PolicyLabel:        "always",
 			},
 			sig:  syscall.SIGHUP,
@@ -72,6 +82,7 @@ func TestShouldUpdateExplicitlyStopped(t *testing.T) {
 			name: "custom stop signal USR2 with on-failure policy and SIGHUP does not mark stopped",
 			labels: map[string]string{
 				containerd.StopSignalLabel: "USR2",
+				labels.StopSignal:          "USR2",
 				restart.PolicyLabel:        "on-failure:3",
 			},
 			sig:  syscall.SIGHUP,
@@ -81,6 +92,7 @@ func TestShouldUpdateExplicitlyStopped(t *testing.T) {
 			name: "custom stop signal USR2 with unless-stopped policy and SIGHUP marks stopped",
 			labels: map[string]string{
 				containerd.StopSignalLabel: "USR2",
+				labels.StopSignal:          "USR2",
 				restart.PolicyLabel:        "unless-stopped",
 			},
 			sig:  syscall.SIGHUP,
@@ -90,6 +102,7 @@ func TestShouldUpdateExplicitlyStopped(t *testing.T) {
 			name: "custom stop signal USR2 with always policy and matching SIGUSR2 marks stopped",
 			labels: map[string]string{
 				containerd.StopSignalLabel: "USR2",
+				labels.StopSignal:          "USR2",
 				restart.PolicyLabel:        "always",
 			},
 			sig:  sigUSR2,
@@ -99,6 +112,7 @@ func TestShouldUpdateExplicitlyStopped(t *testing.T) {
 			name: "custom stop signal USR2 with always policy and SIGKILL marks stopped",
 			labels: map[string]string{
 				containerd.StopSignalLabel: "USR2",
+				labels.StopSignal:          "USR2",
 				restart.PolicyLabel:        "always",
 			},
 			sig:  syscall.SIGKILL,
@@ -108,6 +122,7 @@ func TestShouldUpdateExplicitlyStopped(t *testing.T) {
 			name: "explicit SIGTERM stop signal with always policy and SIGHUP does not mark stopped",
 			labels: map[string]string{
 				containerd.StopSignalLabel: "SIGTERM",
+				labels.StopSignal:          "SIGTERM",
 				restart.PolicyLabel:        "always",
 			},
 			sig:  syscall.SIGHUP,
@@ -117,6 +132,7 @@ func TestShouldUpdateExplicitlyStopped(t *testing.T) {
 			name: "explicit SIGTERM stop signal with always policy and SIGTERM marks stopped",
 			labels: map[string]string{
 				containerd.StopSignalLabel: "SIGTERM",
+				labels.StopSignal:          "SIGTERM",
 				restart.PolicyLabel:        "always",
 			},
 			sig:  syscall.SIGTERM,
@@ -126,6 +142,7 @@ func TestShouldUpdateExplicitlyStopped(t *testing.T) {
 			name: "numeric stop signal matches parsed signal",
 			labels: map[string]string{
 				containerd.StopSignalLabel: strconv.Itoa(int(sigUSR2)),
+				labels.StopSignal:          strconv.Itoa(int(sigUSR2)),
 				restart.PolicyLabel:        "always",
 			},
 			sig:  sigUSR2,
@@ -135,13 +152,32 @@ func TestShouldUpdateExplicitlyStopped(t *testing.T) {
 			name: "SIGQUIT stop signal with always policy and SIGHUP does not mark stopped",
 			labels: map[string]string{
 				containerd.StopSignalLabel: "SIGQUIT",
+				labels.StopSignal:          "SIGQUIT",
 				restart.PolicyLabel:        "always",
 			},
 			sig:  syscall.SIGHUP,
 			want: false,
 		},
 		{
-			name: "invalid stop signal label returns error",
+			name: "legacy container with non-SIGTERM StopSignalLabel and no labels.StopSignal does not mark stopped",
+			labels: map[string]string{
+				containerd.StopSignalLabel: "USR2",
+				restart.PolicyLabel:        "always",
+			},
+			sig:  syscall.SIGHUP,
+			want: false,
+		},
+		{
+			name: "invalid explicit stop signal label returns error",
+			labels: map[string]string{
+				labels.StopSignal:   "INVALID",
+				restart.PolicyLabel: "always",
+			},
+			sig:       syscall.SIGHUP,
+			wantError: true,
+		},
+		{
+			name: "invalid legacy stop signal label returns error",
 			labels: map[string]string{
 				containerd.StopSignalLabel: "INVALID",
 				restart.PolicyLabel:        "always",
@@ -153,6 +189,7 @@ func TestShouldUpdateExplicitlyStopped(t *testing.T) {
 			name: "custom stop signal with empty restart policy and SIGHUP does not mark stopped",
 			labels: map[string]string{
 				containerd.StopSignalLabel: "USR2",
+				labels.StopSignal:          "USR2",
 			},
 			sig:  syscall.SIGHUP,
 			want: false,
@@ -177,40 +214,53 @@ func TestWithStop(t *testing.T) {
 	t.Parallel()
 
 	tests := []struct {
-		name           string
-		stopSignal     string
-		stopTimeout    int
-		ensuredImage   *imgutil.EnsuredImage
-		wantLabel      string
-		wantHasLabel   bool
-		wantTimeout    string
-		wantHasTimeout bool
-		wantError      bool
+		name            string
+		stopSignal      string
+		stopTimeout     int
+		ensuredImage    *imgutil.EnsuredImage
+		wantLabel       string
+		wantExplicit    string
+		wantHasExplicit bool
+		wantTimeout     string
+		wantHasTimeout  bool
+		wantError       bool
 	}{
 		{
-			name:         "empty stop signal and no image STOPSIGNAL leaves label unset",
-			ensuredImage: &imgutil.EnsuredImage{ImageConfig: v1.ImageConfig{}},
-			wantHasLabel: false,
+			name:            "empty stop signal and no image STOPSIGNAL sets default SIGTERM on StopSignalLabel only",
+			ensuredImage:    &imgutil.EnsuredImage{ImageConfig: v1.ImageConfig{}},
+			wantLabel:       "SIGTERM",
+			wantHasExplicit: false,
 		},
 		{
-			name:         "empty stop signal falls back to image STOPSIGNAL",
-			ensuredImage: &imgutil.EnsuredImage{ImageConfig: v1.ImageConfig{StopSignal: "SIGQUIT"}},
-			wantLabel:    "SIGQUIT",
-			wantHasLabel: true,
+			name:            "empty stop signal falls back to image STOPSIGNAL",
+			ensuredImage:    &imgutil.EnsuredImage{ImageConfig: v1.ImageConfig{StopSignal: "SIGQUIT"}},
+			wantLabel:       "SIGQUIT",
+			wantExplicit:    "SIGQUIT",
+			wantHasExplicit: true,
 		},
 		{
-			name:         "explicit CLI stop signal sets label when image has none",
-			stopSignal:   "USR2",
-			ensuredImage: &imgutil.EnsuredImage{ImageConfig: v1.ImageConfig{}},
-			wantLabel:    "USR2",
-			wantHasLabel: true,
+			name:            "explicit CLI stop signal sets both labels when image has none",
+			stopSignal:      "USR2",
+			ensuredImage:    &imgutil.EnsuredImage{ImageConfig: v1.ImageConfig{}},
+			wantLabel:       "USR2",
+			wantExplicit:    "USR2",
+			wantHasExplicit: true,
 		},
 		{
-			name:         "explicit CLI stop signal overrides image STOPSIGNAL",
-			stopSignal:   "USR2",
-			ensuredImage: &imgutil.EnsuredImage{ImageConfig: v1.ImageConfig{StopSignal: "SIGQUIT"}},
-			wantLabel:    "USR2",
-			wantHasLabel: true,
+			name:            "explicit CLI SIGTERM records explicit label",
+			stopSignal:      "SIGTERM",
+			ensuredImage:    &imgutil.EnsuredImage{ImageConfig: v1.ImageConfig{}},
+			wantLabel:       "SIGTERM",
+			wantExplicit:    "SIGTERM",
+			wantHasExplicit: true,
+		},
+		{
+			name:            "explicit CLI stop signal overrides image STOPSIGNAL",
+			stopSignal:      "USR2",
+			ensuredImage:    &imgutil.EnsuredImage{ImageConfig: v1.ImageConfig{StopSignal: "SIGQUIT"}},
+			wantLabel:       "USR2",
+			wantExplicit:    "USR2",
+			wantHasExplicit: true,
 		},
 		{
 			name:         "invalid stop signal returns error",
@@ -219,12 +269,13 @@ func TestWithStop(t *testing.T) {
 			wantError:    true,
 		},
 		{
-			name:           "stop timeout sets StopTimeout label without forcing StopSignalLabel",
-			stopTimeout:    15,
-			ensuredImage:   &imgutil.EnsuredImage{ImageConfig: v1.ImageConfig{}},
-			wantHasLabel:   false,
-			wantHasTimeout: true,
-			wantTimeout:    "15",
+			name:            "stop timeout sets StopTimeout label without setting explicit labels.StopSignal",
+			stopTimeout:     15,
+			ensuredImage:    &imgutil.EnsuredImage{ImageConfig: v1.ImageConfig{}},
+			wantLabel:       "SIGTERM",
+			wantHasExplicit: false,
+			wantHasTimeout:  true,
+			wantTimeout:     "15",
 		},
 	}
 
@@ -241,9 +292,13 @@ func TestWithStop(t *testing.T) {
 			assert.NilError(t, err)
 
 			gotLabel, hasLabel := c.Labels[containerd.StopSignalLabel]
-			assert.Equal(t, hasLabel, tc.wantHasLabel)
-			if tc.wantHasLabel {
-				assert.Equal(t, gotLabel, tc.wantLabel)
+			assert.Assert(t, hasLabel, "expected StopSignalLabel to be set")
+			assert.Equal(t, gotLabel, tc.wantLabel)
+
+			gotExplicit, hasExplicit := c.Labels[labels.StopSignal]
+			assert.Equal(t, hasExplicit, tc.wantHasExplicit)
+			if tc.wantHasExplicit {
+				assert.Equal(t, gotExplicit, tc.wantExplicit)
 			}
 
 			gotTimeout, hasTimeout := c.Labels[labels.StopTimeout]

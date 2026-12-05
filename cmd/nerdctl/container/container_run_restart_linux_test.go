@@ -393,6 +393,12 @@ func TestRunRestartWithKillAndStopSignal(t *testing.T) {
 			restartPolicy: "always",
 			wantRunning:   false,
 		},
+		{
+			desc:          "always with explicit SIGTERM stop signal keeps running after non-stop signal kill",
+			stopSignal:    "SIGTERM",
+			restartPolicy: "always",
+			wantRunning:   true,
+		},
 	}
 
 	for _, tc := range cases {
