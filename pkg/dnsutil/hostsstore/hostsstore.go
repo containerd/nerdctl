@@ -140,12 +140,83 @@ func (x *hostsStore) Acquire(meta Meta) (err error) {
 			return err
 		}
 
+		x.evictStaleEntries(&meta)
+
 		return x.updateAllHosts()
 	})
 }
 
+// evictStaleEntries removes the entries of other containers that claim an address of meta on the same network.
+// IPAM just gave that address to meta, so any other claim is stale. This happens when `nerdctl stop` or
+// `nerdctl kill` gave the address back to IPAM, but the stopped container kept its entry.
+// See https://github.com/containerd/nerdctl/issues/5323
+func (x *hostsStore) evictStaleEntries(meta *Meta) {
+	claimed := map[string]struct{}{}
+	for netName, cniRes := range meta.Networks {
+		for _, key := range ipKeys(netName, cniRes) {
+			claimed[key] = struct{}{}
+		}
+	}
+	if len(claimed) == 0 {
+		return
+	}
+
+	entries, err := x.safeStore.List()
+	if err != nil {
+		log.L.WithError(err).Warn("unable to list hosts store entries")
+		return
+	}
+
+	for _, entry := range entries {
+		if entry == meta.ID {
+			continue
+		}
+		content, err := x.safeStore.Get(entry, metaJSON)
+		if err != nil {
+			continue
+		}
+		other := &Meta{}
+		if err = json.Unmarshal(content, other); err != nil {
+			continue
+		}
+		if !claimsAny(other, claimed) {
+			continue
+		}
+		log.L.Debugf("removing stale hosts entry of %q (%s): its address is now used by %q", other.ID, other.Name, meta.ID)
+		if err = x.safeStore.Delete(entry, metaJSON); err != nil && !errors.Is(err, store.ErrNotFound) {
+			log.L.WithError(err).Warnf("unable to remove stale hosts entry of %q", other.ID)
+		}
+	}
+}
+
+func claimsAny(meta *Meta, claimed map[string]struct{}) bool {
+	for netName, cniRes := range meta.Networks {
+		for _, key := range ipKeys(netName, cniRes) {
+			if _, ok := claimed[key]; ok {
+				return true
+			}
+		}
+	}
+	return false
+}
+
+// ipKeys returns one "<network>/<ip>" key for each address in res that updateAllHosts would publish.
+func ipKeys(netName string, res *types100.Result) []string {
+	if res == nil {
+		return nil
+	}
+	var keys []string
+	for _, ipCfg := range res.IPs {
+		if ip := ipCfg.Address.IP; ip != nil && !ip.IsLoopback() && !ip.IsUnspecified() {
+			keys = append(keys, netName+"/"+ip.String())
+		}
+	}
+	return keys
+}
+
 // Release is triggered by Poststop hooks.
 // It is called after the containerd task is deleted but before the delete operation returns.
+// Releasing a container that has no entry is a no-op: Acquire may already have removed it as stale.
 func (x *hostsStore) Release(id string) (err error) {
 	// We remove "meta.json" but we still retain the "hosts" file
 	// because it is needed for restarting. The "hosts" is removed on
@@ -159,6 +230,9 @@ func (x *hostsStore) Release(id string) (err error) {
 
 	return x.safeStore.WithLock(func() error {
 		if err = x.safeStore.Delete(id, metaJSON); err != nil {
+			if errors.Is(err, store.ErrNotFound) {
+				return nil
+			}
 			return err
 		}
 
