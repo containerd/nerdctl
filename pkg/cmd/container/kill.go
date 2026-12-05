@@ -27,6 +27,7 @@ import (
 	"github.com/moby/sys/signal"
 
 	containerd "github.com/containerd/containerd/v2/client"
+	"github.com/containerd/containerd/v2/core/runtime/restart"
 	"github.com/containerd/containerd/v2/pkg/cio"
 	"github.com/containerd/errdefs"
 	"github.com/containerd/go-cni"
@@ -79,14 +80,56 @@ func Kill(ctx context.Context, client *containerd.Client, reqs []string, options
 	return walker.WalkAll(ctx, reqs, true)
 }
 
+// shouldUpdateExplicitlyStopped reports whether sending sig to a container
+// should set containerd.io/restart.explicitly-stopped=true.
+//
+// This mirrors Docker's killWithSignal behavior:
+//   - SIGKILL or no configured stop signal disables restarts for all policies.
+//   - A signal matching the configured stop signal disables restarts for all policies.
+//   - A non-matching signal when a stop signal is explicitly configured disables
+//     restarts only for the "unless-stopped" policy.
+func shouldUpdateExplicitlyStopped(containerLabels map[string]string, sig syscall.Signal) (bool, error) {
+	if sig == syscall.SIGKILL {
+		return true, nil
+	}
+	stopSigStr := containerLabels[containerd.StopSignalLabel]
+	if stopSigStr == "" {
+		return true, nil
+	}
+	stopSig, err := signal.ParseSignal(stopSigStr)
+	if err != nil {
+		return false, err
+	}
+	if sig == stopSig {
+		return true, nil
+	}
+	if policyStr := containerLabels[restart.PolicyLabel]; policyStr != "" {
+		policy, err := restart.NewPolicy(policyStr)
+		if err == nil && policy.Name() == "unless-stopped" {
+			return true, nil
+		}
+	}
+	return false, nil
+}
+
 func killContainer(ctx context.Context, container containerd.Container, signal syscall.Signal) (err error) {
 	defer func() {
 		if err != nil {
 			containerutil.UpdateErrorLabel(ctx, container, err)
 		}
 	}()
-	if err := containerutil.UpdateExplicitlyStoppedLabel(ctx, container, true); err != nil {
+	containerLabels, err := container.Labels(ctx)
+	if err != nil {
 		return err
+	}
+	markStopped, err := shouldUpdateExplicitlyStopped(containerLabels, signal)
+	if err != nil {
+		return err
+	}
+	if markStopped {
+		if err := containerutil.UpdateExplicitlyStoppedLabel(ctx, container, true); err != nil {
+			return err
+		}
 	}
 	task, err := container.Task(ctx, cio.Load)
 	if err != nil {
