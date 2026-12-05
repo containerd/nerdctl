@@ -475,7 +475,7 @@ func getSignal(signalValue string, containerLabels map[string]string) (syscall.S
 		return signal.ParseSignal(signalValue)
 	}
 
-	if stopSignal, ok := containerLabels[containerd.StopSignalLabel]; ok {
+	if stopSignal, ok := containerLabels[containerd.StopSignalLabel]; ok && stopSignal != "" {
 		return signal.ParseSignal(stopSignal)
 	}
 

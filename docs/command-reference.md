@@ -174,7 +174,7 @@ Basic flags:
 - :whale: `-q, --quiet`: Suppress the pull output
 - :whale: `--pid=(host|container:<container>)`: PID namespace to use
 - :whale: `--uts=(host)` : UTS namespace to use
-- :whale: `--stop-signal`: Signal to stop a container (default "SIGTERM")
+- :whale: `--stop-signal`: Signal to stop a container (defaults to image `STOPSIGNAL` or "SIGTERM")
 - :whale: `--stop-timeout`: Timeout (in seconds) to stop a container
 - :whale: `--detach-keys`: Override the default detach keys
 
