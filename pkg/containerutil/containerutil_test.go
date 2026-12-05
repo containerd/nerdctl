@@ -21,6 +21,8 @@ import (
 	"syscall"
 	"testing"
 
+	"github.com/moby/sys/signal"
+
 	containerd "github.com/containerd/containerd/v2/client"
 
 	"github.com/containerd/nerdctl/v2/pkg/labels"
@@ -125,6 +127,11 @@ func TestGetContainerVolumes_Indexed(t *testing.T) {
 }
 
 func TestGetSignal(t *testing.T) {
+	sigUSR2, err := signal.ParseSignal("USR2")
+	if err != nil {
+		t.Fatalf("unexpected error: %v", err)
+	}
+
 	cases := []struct {
 		name   string
 		val    string
@@ -141,7 +148,7 @@ func TestGetSignal(t *testing.T) {
 			name:   "container label used when flag empty",
 			val:    "",
 			labels: map[string]string{containerd.StopSignalLabel: "USR2"},
-			want:   syscall.SIGUSR2,
+			want:   sigUSR2,
 		},
 		{
 			name:   "empty label falls back to SIGTERM",

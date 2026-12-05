@@ -22,7 +22,8 @@ import (
 	"syscall"
 	"testing"
 
-	v1 "github.com/opencontainers/image-spec/specs-go/v1"
+	"github.com/moby/sys/signal"
+	"github.com/opencontainers/image-spec/specs-go/v1"
 	"gotest.tools/v3/assert"
 
 	containerd "github.com/containerd/containerd/v2/client"
@@ -35,6 +36,9 @@ import (
 
 func TestShouldUpdateExplicitlyStopped(t *testing.T) {
 	t.Parallel()
+
+	sigUSR2, err := signal.ParseSignal("USR2")
+	assert.NilError(t, err)
 
 	tests := []struct {
 		name      string
@@ -88,7 +92,7 @@ func TestShouldUpdateExplicitlyStopped(t *testing.T) {
 				containerd.StopSignalLabel: "USR2",
 				restart.PolicyLabel:        "always",
 			},
-			sig:  syscall.SIGUSR2,
+			sig:  sigUSR2,
 			want: true,
 		},
 		{
@@ -121,10 +125,10 @@ func TestShouldUpdateExplicitlyStopped(t *testing.T) {
 		{
 			name: "numeric stop signal matches parsed signal",
 			labels: map[string]string{
-				containerd.StopSignalLabel: strconv.Itoa(int(syscall.SIGUSR2)),
+				containerd.StopSignalLabel: strconv.Itoa(int(sigUSR2)),
 				restart.PolicyLabel:        "always",
 			},
-			sig:  syscall.SIGUSR2,
+			sig:  sigUSR2,
 			want: true,
 		},
 		{
