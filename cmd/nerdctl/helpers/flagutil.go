@@ -18,6 +18,7 @@ package helpers
 
 import (
 	"fmt"
+	"strings"
 
 	"github.com/spf13/cobra"
 
@@ -166,6 +167,14 @@ func ProcessRootCmdFlags(cmd *cobra.Command) (types.GlobalCommandOptions, error)
 	if err != nil {
 		return types.GlobalCommandOptions{}, err
 	}
+	logDriverBinaries, err := cmd.Flags().GetStringSlice("log-driver-binaries")
+	if err != nil {
+		return types.GlobalCommandOptions{}, err
+	}
+	logDriverBinariesMap, err := parseLogDriverBinaries(logDriverBinaries)
+	if err != nil {
+		return types.GlobalCommandOptions{}, err
+	}
 	// Point to dataRoot for filesystem-helpers implementing rollback / backups.
 	err = fs.InitFS(dataRoot)
 	if err != nil {
@@ -173,28 +182,44 @@ func ProcessRootCmdFlags(cmd *cobra.Command) (types.GlobalCommandOptions, error)
 	}
 
 	return types.GlobalCommandOptions{
-		Debug:            debug,
-		DebugFull:        debugFull,
-		LogFile:          logFile,
-		Address:          address,
-		Namespace:        namespace,
-		Snapshotter:      snapshotter,
-		CNIPath:          cniPath,
-		CNINetConfPath:   cniConfigPath,
-		DataRoot:         dataRoot,
-		CgroupManager:    cgroupManager,
-		InsecureRegistry: insecureRegistry,
-		HostsDir:         hostsDir,
-		Experimental:     experimental,
-		HostGatewayIP:    hostGatewayIP,
-		BridgeIP:         bridgeIP,
-		KubeHideDupe:     kubeHideDupe,
-		CDISpecDirs:      cdiSpecDirs,
-		DNS:              dns,
-		DNSOpts:          dnsOpts,
-		DNSSearch:        dnsSearch,
-		SelinuxEnabled:   selinuxEnabled,
+		Debug:             debug,
+		DebugFull:         debugFull,
+		LogFile:           logFile,
+		Address:           address,
+		Namespace:         namespace,
+		Snapshotter:       snapshotter,
+		CNIPath:           cniPath,
+		CNINetConfPath:    cniConfigPath,
+		DataRoot:          dataRoot,
+		CgroupManager:     cgroupManager,
+		InsecureRegistry:  insecureRegistry,
+		HostsDir:          hostsDir,
+		Experimental:      experimental,
+		HostGatewayIP:     hostGatewayIP,
+		BridgeIP:          bridgeIP,
+		KubeHideDupe:      kubeHideDupe,
+		CDISpecDirs:       cdiSpecDirs,
+		DNS:               dns,
+		DNSOpts:           dnsOpts,
+		DNSSearch:         dnsSearch,
+		SelinuxEnabled:    selinuxEnabled,
+		LogDriverBinaries: logDriverBinariesMap,
 	}, nil
+}
+
+// parseLogDriverBinaries converts `<driver>=<binary>` pairs, as accepted by the
+// hidden `--log-driver-binaries` flag and by `$NERDCTL_LOG_DRIVER_BINARIES`,
+// into a driver to binary map.
+func parseLogDriverBinaries(values []string) (map[string]string, error) {
+	binaries := make(map[string]string, len(values))
+	for _, value := range values {
+		driver, binary, found := strings.Cut(value, "=")
+		if !found || driver == "" || binary == "" {
+			return nil, fmt.Errorf("invalid log driver binary %q, expected <driver>=<binary>", value)
+		}
+		binaries[driver] = binary
+	}
+	return binaries, nil
 }
 
 func CheckExperimental(feature string) func(cmd *cobra.Command, args []string) error {

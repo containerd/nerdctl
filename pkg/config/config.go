@@ -49,33 +49,48 @@ type Config struct {
 	DNSSearch        []string `toml:"dns_search,omitempty"`
 	DisableHCSystemd bool     `toml:"disable_hc_systemd"`
 	SelinuxEnabled   bool     `toml:"selinux_enabled"`
+	// LogDriverBinaries maps a log driver name to the path (or to the name to be
+	// looked up in $PATH) of an external binary implementing that driver through
+	// the same logging plugin protocol as nerdctl (that is, a binary accepting the
+	// `_NERDCTL_INTERNAL_LOGGING <data-store>` arguments and reading the driver
+	// name and options from `log-config.json`). For a driver with an entry here,
+	// the external binary is used instead of the nerdctl executable; for any other
+	// driver, or when the binary cannot be found, nerdctl falls back to using its
+	// own executable.
+	//
+	// Example:
+	//
+	//	[log_driver_binaries]
+	//	json-file = "/usr/local/bin/nerdctl-json-logger"
+	LogDriverBinaries map[string]string `toml:"log_driver_binaries,omitempty"`
 }
 
 // New creates a default Config object statically,
 // without interpolating CLI flags, env vars, and toml.
 func New() *Config {
 	return &Config{
-		Debug:            false,
-		DebugFull:        false,
-		LogFile:          "",
-		Address:          defaults.DefaultAddress,
-		Namespace:        namespaces.Default,
-		Snapshotter:      defaults.DefaultSnapshotter,
-		CNIPath:          ncdefaults.CNIPath(),
-		CNINetConfPath:   ncdefaults.CNINetConfPath(),
-		DataRoot:         ncdefaults.DataRoot(),
-		CgroupManager:    ncdefaults.CgroupManager(),
-		InsecureRegistry: false,
-		SelinuxEnabled:   false,
-		HostsDir:         ncdefaults.HostsDirs(),
-		Experimental:     true,
-		HostGatewayIP:    ncdefaults.HostGatewayIP(),
-		KubeHideDupe:     false,
-		CDISpecDirs:      ncdefaults.CDISpecDirs(),
-		UsernsRemap:      "",
-		DNS:              []string{},
-		DNSOpts:          []string{},
-		DNSSearch:        []string{},
-		DisableHCSystemd: false,
+		Debug:             false,
+		DebugFull:         false,
+		LogFile:           "",
+		Address:           defaults.DefaultAddress,
+		Namespace:         namespaces.Default,
+		Snapshotter:       defaults.DefaultSnapshotter,
+		CNIPath:           ncdefaults.CNIPath(),
+		CNINetConfPath:    ncdefaults.CNINetConfPath(),
+		DataRoot:          ncdefaults.DataRoot(),
+		CgroupManager:     ncdefaults.CgroupManager(),
+		InsecureRegistry:  false,
+		SelinuxEnabled:    false,
+		HostsDir:          ncdefaults.HostsDirs(),
+		Experimental:      true,
+		HostGatewayIP:     ncdefaults.HostGatewayIP(),
+		KubeHideDupe:      false,
+		CDISpecDirs:       ncdefaults.CDISpecDirs(),
+		UsernsRemap:       "",
+		DNS:               []string{},
+		DNSOpts:           []string{},
+		DNSSearch:         []string{},
+		DisableHCSystemd:  false,
+		LogDriverBinaries: map[string]string{},
 	}
 }

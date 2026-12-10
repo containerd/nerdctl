@@ -58,6 +58,18 @@ jobs:
           go-version: ${{ env.GO_VERSION }}
           check-latest: true
 
+      # The external log driver binaries (extras/nerdctl-json-logger) are written
+      # in Rust and are built by the default `make` target. `make binaries` alone
+      # does not need a Rust toolchain, but CI installs it so that the log driver
+      # can be built here as well.
+      - if: ${{ env.GO_VERSION != '' }}
+        name: "Init: install rust"
+        uses: moonrepo/setup-rust@abb2d32350334249b178c401e5ec5836e0cd88d3  # v1.3.0
+        with:
+          channel: stable
+          # The log driver is linked statically against musl (see the Makefile).
+          targets: x86_64-unknown-linux-musl
+
       - if: ${{ env.GO_VERSION != '' }}
         name: "Run: make binaries"
         run: |

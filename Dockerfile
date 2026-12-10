@@ -44,6 +44,8 @@ ARG GOMODJAIL_VERSION=v2.0.1@5924a4079d0f70459a10973f715238dc336478ea
 # Test deps
 # Docker Official Images are not pinned by the hashes (intentionally track their latest revisions)
 ARG GO_VERSION=1.26
+# Rust toolchain used to build the external json-file logging driver (extras/nerdctl-json-logger)
+ARG RUST_VERSION=1.100
 ARG UBUNTU_VERSION=26.04
 ARG CONTAINERIZED_SYSTEMD_VERSION=v0.1.2@3025bfd6df7b4c11ad69cc7bb0bc0874ecdf901a
 ARG NYDUS_VERSION=v2.4.6@BINARY
@@ -131,6 +133,18 @@ ENV CGO_ENABLED=0
 RUN xx-go --wrap && \
   make build && \
   xx-verify --static cmd/ipfs/ipfs && cp -a cmd/ipfs/ipfs /out/${TARGETARCH}
+
+# The external json-file logging driver (extras/nerdctl-json-logger) is a Rust program,
+# linked statically against musl. It is built on the target platform so that the binary
+# matches TARGETARCH: cross-compiling it from the build platform would need a musl cross
+# toolchain. The Makefile derives the musl variant of the host triple (e.g.
+# x86_64-unknown-linux-musl) from rustc, and refuses to build if it is not installed.
+FROM --platform=$TARGETPLATFORM rust:${RUST_VERSION}-trixie AS build-log-driver
+COPY ./Makefile /src/Makefile
+COPY ./extras/nerdctl-json-logger /src/extras/nerdctl-json-logger
+WORKDIR /src
+RUN rustup target add "$(rustc -vV | sed -n 's/^host: //p' | sed 's/-gnu$/-musl/')" && \
+  make log-driver-binaries GOOS=linux GOHOSTOS=linux
 
 FROM build-base AS build-dependencies
 ARG TARGETARCH
@@ -251,6 +265,9 @@ FROM build-dependencies AS build-full
 COPY . /go/src/github.com/containerd/nerdctl
 RUN { echo "# nerdctl (full distribution)"; echo "- nerdctl: $(cd /go/src/github.com/containerd/nerdctl && git describe --tags)"; cat /out/share/doc/nerdctl-full/README.md; } > /out/share/doc/nerdctl-full/README.md.new; mv /out/share/doc/nerdctl-full/README.md.new /out/share/doc/nerdctl-full/README.md
 WORKDIR /go/src/github.com/containerd/nerdctl
+# Put the log driver binary built for the target platform into _output, so that
+# `make install` installs it to $BINDIR alongside nerdctl.
+COPY --from=build-log-driver /src/_output/nerdctl-json-logger ./_output/nerdctl-json-logger
 RUN BINDIR=/out/bin make binaries install
 # FIXME: `gomodjail pack` depends on QEMU for non-native architecture
 # TODO: gomodjail should provide a plain shell script that utilizes `zip(1)` for packing the self-extract archive, without running `gomodjail pack`..

@@ -1,0 +1,23 @@
+[package]
+name = "nerdctl-json-logger"
+version = "0.1.0"
+edition = "2021"
+description = "Standalone Rust implementation of the nerdctl json-file logging driver"
+license = "Apache-2.0"
+repository = "https://github.com/containerd/nerdctl"
+
+[[bin]]
+name = "nerdctl-json-logger"
+path = "src/main.rs"
+
+[dependencies]
+anyhow = "1"
+clap = { version = "4", features = ["derive"] }
+libc = "0.2"
+serde = { version = "1", features = ["derive"] }
+serde_json = "1"
+signal-hook = "0.3"
+time = { version = "0.3", features = ["formatting", "parsing", "macros", "local-offset"] }
+
+[dev-dependencies]
+tempfile = "3"

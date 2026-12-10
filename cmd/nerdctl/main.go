@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"os"
 	"runtime"
+	"sort"
 	"strings"
 
 	"github.com/fatih/color"
@@ -198,7 +199,19 @@ func initRootCmdFlags(rootCmd *cobra.Command, tomlPath string) (*pflag.FlagSet, 
 	helpers.HiddenPersistentStringArrayFlag(rootCmd, "global-dns", cfg.DNS, "Global DNS servers for containers")
 	helpers.HiddenPersistentStringArrayFlag(rootCmd, "global-dns-opts", cfg.DNSOpts, "Global DNS options for containers")
 	helpers.HiddenPersistentStringArrayFlag(rootCmd, "global-dns-search", cfg.DNSSearch, "Global DNS search domains for containers")
+	helpers.HiddenPersistentStringSliceFlag(rootCmd, "log-driver-binaries", logDriverBinariesFlag(cfg.LogDriverBinaries), "NERDCTL_LOG_DRIVER_BINARIES", "Comma-separated <driver>=<binary> pairs mapping a log driver to an external binary implementing it through the nerdctl logging plugin protocol. Falls back to nerdctl itself for drivers without an entry, or when the binary is not found")
 	return aliasToBeInherited, nil
+}
+
+// logDriverBinariesFlag flattens the `log_driver_binaries` config map into the
+// `<driver>=<binary>` list accepted by the hidden `--log-driver-binaries` flag.
+func logDriverBinariesFlag(m map[string]string) []string {
+	values := make([]string, 0, len(m))
+	for driver, binary := range m {
+		values = append(values, driver+"="+binary)
+	}
+	sort.Strings(values)
+	return values
 }
 
 func newApp() (*cobra.Command, error) {

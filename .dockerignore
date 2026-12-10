@@ -5,3 +5,6 @@ _output
 
 # golangci-lint
 /build
+
+# rust build artifacts (extras/nerdctl-json-logger)
+extras/nerdctl-json-logger/target

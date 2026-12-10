@@ -333,3 +333,17 @@ func HiddenPersistentStringArrayFlag(cmd *cobra.Command, name string, value []st
 	cmd.PersistentFlags().StringSlice(name, value, usage)
 	cmd.PersistentFlags().MarkHidden(name)
 }
+
+// HiddenPersistentStringSliceFlag creates a persistent string slice flag with an
+// environment variable fallback, and hides it.
+// Used mainly to pass global config values to individual commands.
+func HiddenPersistentStringSliceFlag(cmd *cobra.Command, name string, value []string, env, usage string) {
+	if env != "" {
+		usage = fmt.Sprintf("%s [$%s]", usage, env)
+	}
+	if envV, ok := os.LookupEnv(env); ok && envV != "" {
+		value = strings.Split(envV, ",")
+	}
+	cmd.PersistentFlags().StringSlice(name, value, usage)
+	cmd.PersistentFlags().MarkHidden(name)
+}
