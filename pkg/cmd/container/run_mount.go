@@ -291,8 +291,18 @@ func generateMountOpts(ctx context.Context, client *containerd.Client, ensuredIm
 	if ensuredImage != nil {
 		imageVolumes = ensuredImage.ImageConfig.Volumes
 
-		if err := ensuredImage.Image.Unpack(ctx, options.GOptions.Snapshotter); err != nil {
-			return nil, nil, nil, fmt.Errorf("error unpacking image: %w", err)
+		// Skip Unpack when the image is already unpacked (e.g., by the transfer service during pull), as `ctr run` does.
+		// Image.Unpack checks the snapshotter's platforms for images with os.features (e.g., "linux(+erofs)/amd64"),
+		// and the check fails for a foreign architecture, as the snapshotter only advertises the host architecture.
+		// https://github.com/containerd/nerdctl/issues/5405
+		unpacked, err := ensuredImage.Image.IsUnpacked(ctx, options.GOptions.Snapshotter)
+		if err != nil {
+			return nil, nil, nil, fmt.Errorf("error checking whether the image is unpacked: %w", err)
+		}
+		if !unpacked {
+			if err := ensuredImage.Image.Unpack(ctx, options.GOptions.Snapshotter); err != nil {
+				return nil, nil, nil, fmt.Errorf("error unpacking image: %w", err)
+			}
 		}
 
 		diffIDs, err := ensuredImage.Image.RootFS(ctx)
