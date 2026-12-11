@@ -23,7 +23,6 @@ import (
 	"github.com/spf13/cobra"
 
 	"github.com/containerd/nerdctl/v2/cmd/nerdctl/helpers"
-	"github.com/containerd/nerdctl/v2/pkg/clientutil"
 	"github.com/containerd/nerdctl/v2/pkg/ocihook"
 )
 
@@ -50,15 +49,10 @@ func internalOCIHookAction(cmd *cobra.Command, args []string) error {
 	if event == "" {
 		return errors.New("event type needs to be passed")
 	}
-	dataStore, err := clientutil.DataStore(globalOptions.DataRoot, globalOptions.Address)
-	if err != nil {
-		return err
-	}
 	cniPath := globalOptions.CNIPath
 	cniNetconfpath := globalOptions.CNINetConfPath
 	bridgeIP := globalOptions.BridgeIP
 	return ocihook.Run(os.Stdin, os.Stderr, event,
-		dataStore,
 		cniPath,
 		cniNetconfpath,
 		bridgeIP,
