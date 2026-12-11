@@ -280,16 +280,16 @@ endif
 ##########################
 install-dev-tools:
 	$(call title, $@)
-	# golangci: v2.15.0 (2026-10-16)
-	# git-validation: v1.2.2 (2025-02-26)
+	# golangci: v2.16.0 (2026-12-09)
+	# git-validation: v1.3.0 (2026-12-09)
 	# ltag: v0.3.0 (2025-03-04)
 	# gotestsum: v1.13.0 (2025-09-11)
 	# go-licenses: v2.0.1 (2025-09-08)
 	# gosocialcheck: v0.2.2 (2026-11-15)
 	@cd $(MAKEFILE_DIR) \
 	        && go install github.com/google/go-licenses/v2@3e084b0caf710f7bfead967567539214f598c0a2 \
-		&& go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@25c5369a93aacb8cccea0d46e1569ca4a194564d \
-		&& go install github.com/vbatts/git-validation@7b60e35b055dd2eab5844202ffffad51d9c93922 \
+		&& go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@4142a21e995c290ebc506d2009f7d12be660f01d \
+		&& go install github.com/vbatts/git-validation@ebfdc26ea011aea2cd4faf9c8a1150b0fb517bf6 \
 		&& go install github.com/containerd/ltag@66e6a514664ee2d11a470735519fa22b1a9eaabd \
 		&& go install gotest.tools/gotestsum@c4a0df2e75a225d979a444342dd3db752b53619f \
 		&& go install github.com/AkihiroSuda/gosocialcheck/cmd/gosocialcheck@d40a0fb36f8e544be40d0b6e15d9c91858006f95
