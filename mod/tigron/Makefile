@@ -164,12 +164,12 @@ up:
 ##########################
 install-dev-tools:
 	$(call title, $@)
-	# golangci: v2.15.0 (2026-10-16)
+	# golangci: v2.16.0 (2026-12-09)
 	# git-validation: v1.3.0 (2026-12-09)
 	# ltag: v0.3.0 (2025-03-04)
 	# go-licenses: v2.0.1 (2025-09-08)
 	@cd $(MAKEFILE_DIR) \
-		&& go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@25c5369a93aacb8cccea0d46e1569ca4a194564d \
+		&& go install github.com/golangci/golangci-lint/v2/cmd/golangci-lint@4142a21e995c290ebc506d2009f7d12be660f01d \
 		&& go install github.com/vbatts/git-validation@ebfdc26ea011aea2cd4faf9c8a1150b0fb517bf6 \
 		&& go install github.com/containerd/ltag@66e6a514664ee2d11a470735519fa22b1a9eaabd \
 		&& go install github.com/google/go-licenses/v2@3e084b0caf710f7bfead967567539214f598c0a2
