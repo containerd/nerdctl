@@ -13,6 +13,24 @@ e.g.,
 $ nerdctl --insecure-registry run --rm 192.168.12.34:5000/foo
 ```
 
+### Registry host and port
+
+A non-default port is part of the registry name. Use the same `HOST:PORT` form in
+`nerdctl login`, image references, the `certs.d/<HOST:PORT>` directory, and the
+`hosts.toml` host URL. For example, a registry listening on port 80 is distinct
+from a registry without an explicit `:80` suffix:
+
+```console
+$ nerdctl --insecure-registry login harbor.example:80 --username USER
+$ nerdctl --insecure-registry pull harbor.example:80/example/image:latest
+```
+
+The corresponding hosts configuration directory is
+`certs.d/harbor.example:80`, with a host entry such as
+`[host."http://harbor.example:80"]` for plain HTTP. Authentication stored by
+`nerdctl login` under `harbor.example:80` is therefore not reused for a request
+that omits `:80`.
+
 ## Specifying certificates
 
 
