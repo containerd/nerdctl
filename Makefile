@@ -25,6 +25,8 @@ PACKAGE := "github.com/containerd/nerdctl/v2"
 
 DOCKER ?= docker
 GO ?= go
+CARGO ?= cargo
+RUSTC ?= rustc
 GOOS ?= $(shell $(GO) env GOOS)
 GOARCH ?= $(shell $(GO) env GOARCH)
 GOHOSTOS ?= $(shell $(GO) env GOHOSTOS)
@@ -83,7 +85,7 @@ endef
 ##########################
 # High-level tasks definitions
 ##########################
-all: binaries
+all: binaries log-driver-binaries
 
 lint: lint-go-all lint-yaml lint-shell lint-commits lint-mod lint-gomodjail-all lint-licenses-all
 
@@ -95,17 +97,45 @@ test: test-unit # test-unit-race test-unit-bench
 help:
 	@echo "Usage: make <target>"
 	@echo
+	@echo " * 'all' - Build nerdctl and the external log driver binaries (default)."
 	@echo " * 'lint' - Run linters against codebase."
 	@echo " * 'fix' - Automatically fixes imports, modules, and simple formatting."
 	@echo " * 'test' - Run basic unit testing."
-	@echo " * 'binaries' - Build nerdctl."
+	@echo " * 'binaries' - Build nerdctl (does not need a Rust toolchain)."
+	@echo " * 'log-driver-binaries' - Build the external log driver binaries from extras/ (requires cargo)."
 	@echo " * 'install' - Install binaries to system locations."
+	@echo " * 'install-log-driver-binaries' - Build and install the external log driver binaries only."
 	@echo " * 'uninstall' - Remove installed binaries and documentation."
 	@echo " * 'clean' - Clean artifacts."
 
 ##########################
 # Building and installation tasks
 ##########################
+# External log driver binaries (see docs/config.md, `log_driver_binaries`).
+# They are built from extras/ with cargo, are part of the default `make` target
+# and are linked statically (musl), so they can be installed on any Linux host
+# and inside containers. `make binaries` still builds nerdctl alone, which keeps
+# building nerdctl possible without a Rust toolchain.
+LOG_DRIVER_BINARY ?= nerdctl-json-logger
+LOG_DRIVER_DIR := $(MAKEFILE_DIR)/extras/nerdctl-json-logger
+LOG_DRIVER_SOURCES = $(wildcard $(LOG_DRIVER_DIR)/Cargo.toml $(LOG_DRIVER_DIR)/Cargo.lock) \
+	$(call recursive_wildcard,$(LOG_DRIVER_DIR)/src/,*.rs)
+# Rust target triple: the musl variant of the host gives a fully static binary.
+# Override it to cross-compile, e.g. LOG_DRIVER_TARGET=aarch64-unknown-linux-musl.
+RUST_HOST_TRIPLE := $(shell $(RUSTC) -vV 2>/dev/null | sed -n 's/^host: //p')
+LOG_DRIVER_TARGET ?= $(patsubst %-gnu,%-musl,$(RUST_HOST_TRIPLE))
+# +crt-static embeds the C runtime and relocation-model=static produces a
+# classic (non-PIE) static executable instead of a static-PIE one. They are only
+# applied to musl targets; a glibc target (e.g. an explicit
+# LOG_DRIVER_TARGET=x86_64-unknown-linux-gnu) is linked dynamically, which is
+# what glibc supports best.
+LOG_DRIVER_RUSTFLAGS ?= $(if $(findstring musl,$(LOG_DRIVER_TARGET)),-C target-feature=+crt-static -C relocation-model=static,)
+CARGO_BUILD_FLAGS ?= --locked
+LOG_DRIVER_TARGET_DIR = $(LOG_DRIVER_DIR)/target/$(LOG_DRIVER_TARGET)
+# Records the triple of the last build: cargo keeps the artifacts of each triple
+# in its own directory, so a change of LOG_DRIVER_TARGET has to force a rebuild.
+LOG_DRIVER_STAMP = $(LOG_DRIVER_DIR)/target/.$(LOG_DRIVER_BINARY).target
+
 binaries: $(CURDIR)/_output/$(BINARY)$(BIN_EXT)
 
 $(CURDIR)/_output/$(BINARY)$(BIN_EXT):
@@ -113,12 +143,52 @@ $(CURDIR)/_output/$(BINARY)$(BIN_EXT):
 	$(GO_BUILD) $(GO_BUILD_FLAGS) $(VERBOSE_FLAG) -o $(CURDIR)/_output/$(BINARY)$(BIN_EXT) ./cmd/nerdctl
 	$(call footer, $@)
 
+# Always-run prerequisite, used to compare a file against a variable's value.
+.PHONY: FORCE
+FORCE:
+
+log-driver-binaries: $(CURDIR)/_output/$(LOG_DRIVER_BINARY)
+
+$(LOG_DRIVER_STAMP): FORCE
+	@mkdir -p $(dir $@)
+	@echo '$(LOG_DRIVER_TARGET)' | cmp -s - $@ || echo '$(LOG_DRIVER_TARGET)' > $@
+
+$(CURDIR)/_output/$(LOG_DRIVER_BINARY): $(LOG_DRIVER_SOURCES) $(LOG_DRIVER_STAMP)
+	$(call title, $@: $(LOG_DRIVER_TARGET))
+	@command -v $(CARGO) >/dev/null 2>&1 || { \
+		echo "cargo not found: install Rust from https://rustup.org, or run 'make binaries' to build nerdctl only"; \
+		exit 1; \
+	}
+	@test -n "$(LOG_DRIVER_TARGET)" || { \
+		echo "could not determine the Rust target triple: is rustc installed? (run 'make binaries' to build nerdctl only)"; \
+		exit 1; \
+	}
+	@if command -v rustup >/dev/null 2>&1 && ! rustup target list --installed | grep -qx '$(LOG_DRIVER_TARGET)'; then \
+		echo "Rust target $(LOG_DRIVER_TARGET) is not installed: run 'rustup target add $(LOG_DRIVER_TARGET)'"; \
+		exit 1; \
+	fi
+	RUSTFLAGS="$(LOG_DRIVER_RUSTFLAGS)" $(CARGO) build --release $(CARGO_BUILD_FLAGS) \
+		--target $(LOG_DRIVER_TARGET) --manifest-path $(LOG_DRIVER_DIR)/Cargo.toml
+	install -D -m 755 $(LOG_DRIVER_TARGET_DIR)/release/$(LOG_DRIVER_BINARY) $@
+	$(call footer, $@)
+
 install:
 	$(call title, $@)
 	install -D -m 755 $(CURDIR)/_output/$(BINARY) $(DESTDIR)$(BINDIR)/$(BINARY)
 	install -D -m 755 $(MAKEFILE_DIR)/extras/rootless/containerd-rootless.sh $(DESTDIR)$(BINDIR)/containerd-rootless.sh
 	install -D -m 755 $(MAKEFILE_DIR)/extras/rootless/containerd-rootless-setuptool.sh $(DESTDIR)$(BINDIR)/containerd-rootless-setuptool.sh
+	@if [ -f $(CURDIR)/_output/$(LOG_DRIVER_BINARY) ]; then \
+		install -D -m 755 $(CURDIR)/_output/$(LOG_DRIVER_BINARY) $(DESTDIR)$(BINDIR)/$(LOG_DRIVER_BINARY); \
+	else \
+		echo "Skipping $(LOG_DRIVER_BINARY): not built (run 'make log-driver-binaries' to build it)"; \
+	fi
 	install -D -m 644 -t $(DESTDIR)$(DOCDIR)/nerdctl $(MAKEFILE_DIR)/docs/*.md
+	$(call footer, $@)
+
+# Build and install only the external log driver binaries.
+install-log-driver-binaries: log-driver-binaries
+	$(call title, $@)
+	install -D -m 755 $(CURDIR)/_output/$(LOG_DRIVER_BINARY) $(DESTDIR)$(BINDIR)/$(LOG_DRIVER_BINARY)
 	$(call footer, $@)
 
 uninstall:
@@ -126,6 +196,7 @@ uninstall:
 	rm -f $(DESTDIR)$(BINDIR)/$(BINARY)
 	rm -f $(DESTDIR)$(BINDIR)/containerd-rootless.sh
 	rm -f $(DESTDIR)$(BINDIR)/containerd-rootless-setuptool.sh
+	rm -f $(DESTDIR)$(BINDIR)/$(LOG_DRIVER_BINARY)
 	rm -rf $(DESTDIR)$(DOCDIR)/nerdctl
 	$(call footer, $@)
 
@@ -134,6 +205,7 @@ clean:
 	find . -name \*~ -delete
 	find . -name \#\* -delete
 	rm -rf $(CURDIR)/_output/* $(MAKEFILE_DIR)/vendor
+	rm -rf $(LOG_DRIVER_DIR)/target
 	$(call footer, $@)
 
 ##########################
@@ -378,7 +450,9 @@ artifacts: clean
 	test \
 	help \
 	binaries \
+	log-driver-binaries \
 	install \
+	install-log-driver-binaries \
 	uninstall \
 	clean \
 	lint-go lint-go-all lint-yaml lint-shell lint-commits lint-mod lint-gomodjail lint-gomodjail-all lint-gosocialcheck lint-licenses lint-licenses-all \

@@ -60,6 +60,7 @@ selinux_enabled= true
 | `dns_opts`          |                                    |                           | Set global DNS options for containers                                                                                                                         | Since 2.1.3 |
 | `dns_search`        |                                    |                           | Set global DNS search domains for containers                                                                                                           | Since 2.1.3 |
 | `selinux_enabled`        |                                    |                           |Enable selinux support for containers                                                                                                           | Since 2.3.0 |
+| `log_driver_binaries` |                                    | `NERDCTL_LOG_DRIVER_BINARIES` | Map of log driver name to the path, or name to be looked up in `$PATH`, of an external binary implementing that driver through the same logging plugin protocol as nerdctl (see [`extras/nerdctl-json-logger`](../extras/nerdctl-json-logger/README.md)). For drivers with an entry, the binary is used instead of the nerdctl executable; drivers without an entry, or with a binary that cannot be found, fall back to the nerdctl executable. Only applies to containers created after the change | Since 2.4.0 |
 
 The properties are parsed in the following precedence:
 1. CLI flag
