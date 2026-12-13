@@ -7,7 +7,7 @@ version: '3.1'
 services:
 
   wordpress:
-    image: wordpress:5.7
+    image: wordpress:7.1.3
     restart: always
     ports:
       - 8080:80
@@ -20,7 +20,7 @@ services:
       - wordpress:/var/www/html
 
   db:
-    image: mariadb:10.5
+    image: mariadb:13.0.2
     restart: always
     environment:
       MYSQL_DATABASE: exampledb
