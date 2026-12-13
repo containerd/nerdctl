@@ -62,6 +62,14 @@ linters:
     - perfsprint        # 1 occurrence. New in golangci-lint v2.13. Not reviewed yet.
     - wsl_v5
   settings:
+    gosec:
+      config:
+        # gosec v2.30 (golangci-lint v2.16) started resolving named constants, so the
+        # defaults of `FilePermissionsDefault` and `DirPermissionsDefault` are now seen.
+        # Test fixtures are read by containers and by other users, so they deliberately
+        # stay group- and world-readable; anything looser is still reported.
+        G301: "0755"
+        G306: "0644"
     interfacebloat:
       # Default is 10
       max: 20
