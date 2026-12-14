@@ -80,6 +80,20 @@ type BuilderBuildOptions struct {
 	Ulimit []string
 	// ShmSize is the size of /dev/shm for RUN instructions, in bytes. 0 leaves the BuildKit default.
 	ShmSize int64
+	// Memory is the memory limit for RUN instructions, in bytes. 0 leaves it unlimited.
+	Memory int64
+	// MemorySwap is the memory plus swap limit for RUN instructions, in bytes. -1 means unlimited swap, 0 leaves the default.
+	MemorySwap int64
+	// CPUShares is the CPU shares (relative weight) for RUN instructions. 0 leaves the default.
+	CPUShares uint64
+	// CPUPeriod is the CPU CFS period for RUN instructions, in microseconds. 0 leaves the default.
+	CPUPeriod uint64
+	// CPUQuota is the CPU CFS quota for RUN instructions, in microseconds. 0 leaves it unlimited.
+	CPUQuota int64
+	// CPUSetCPUs is the CPUs in which to allow RUN instructions (0-3, 0,1)
+	CPUSetCPUs string
+	// CPUSetMems is the memory nodes in which to allow RUN instructions (0-3, 0,1)
+	CPUSetMems string
 }
 
 // BuilderDiskUsageOptions specifies options for querying the build cache disk usage.

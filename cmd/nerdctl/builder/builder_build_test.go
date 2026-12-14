@@ -1116,6 +1116,173 @@ func TestBuildInvalidShmSize(t *testing.T) {
 	testCase.Run(t)
 }
 
+func TestBuildMemoryLimits(t *testing.T) {
+	nerdtest.Setup()
+
+	// memory.swap.max holds the swap part only: 768m of memory plus swap minus 512m of memory
+	dockerfile := fmt.Sprintf(`FROM %s
+RUN test "$(cat /sys/fs/cgroup/memory.max)" = "536870912"
+RUN test "$(cat /sys/fs/cgroup/memory.swap.max)" = "268435456"
+`, testutil.CommonImage)
+
+	testCase := &test.Case{
+		Require: require.All(
+			require.Not(require.Windows),
+			nerdtest.Build,
+			nerdtest.CGroupV2,
+			// Rootless buildkitd runs RUN steps without cgroup controllers, so the limits can't be read back.
+			// TODO: drop this once https://github.com/moby/buildkit/pull/7289 lands.
+			// TODO: enable for rootless once https://github.com/moby/buildkit/pull/7289 is available.
+			require.Not(nerdtest.Rootless),
+		),
+		Cleanup: func(data test.Data, helpers test.Helpers) {
+			helpers.Anyhow("rmi", "-f", data.Identifier())
+		},
+		Setup: func(data test.Data, helpers test.Helpers) {
+			data.Temp().Save(dockerfile, "Dockerfile")
+		},
+		Command: func(data test.Data, helpers test.Helpers) test.TestableCommand {
+			return helpers.Command(
+				"build", data.Temp().Path(),
+				"-t", data.Identifier(),
+				"--no-cache",
+				"--memory", "512m",
+				"--memory-swap", "768m",
+			)
+		},
+		Expected: test.Expects(expect.ExitCodeSuccess, nil, nil),
+	}
+
+	testCase.Run(t)
+}
+
+func TestBuildCPULimits(t *testing.T) {
+	nerdtest.Setup()
+
+	// The runtime turns cpu shares into a cgroup v2 weight, and the formula depends on its
+	// version, so only check that half the default 1024 shares ends up below the default weight of 100
+	dockerfile := fmt.Sprintf(`FROM %s
+RUN test "$(cat /sys/fs/cgroup/cpu.max)" = "50000 100000"
+RUN test "$(cat /sys/fs/cgroup/cpu.weight)" -lt 100
+`, testutil.CommonImage)
+
+	testCase := &test.Case{
+		Require: require.All(
+			require.Not(require.Windows),
+			nerdtest.Build,
+			nerdtest.CGroupV2,
+			// Rootless buildkitd runs RUN steps without cgroup controllers, so the limits can't be read back.
+			// TODO: drop this once https://github.com/moby/buildkit/pull/7289 lands.
+			// TODO: enable for rootless once https://github.com/moby/buildkit/pull/7289 is available.
+			require.Not(nerdtest.Rootless),
+		),
+		Cleanup: func(data test.Data, helpers test.Helpers) {
+			helpers.Anyhow("rmi", "-f", data.Identifier())
+		},
+		Setup: func(data test.Data, helpers test.Helpers) {
+			data.Temp().Save(dockerfile, "Dockerfile")
+		},
+		Command: func(data test.Data, helpers test.Helpers) test.TestableCommand {
+			return helpers.Command(
+				"build", data.Temp().Path(),
+				"-t", data.Identifier(),
+				"--no-cache",
+				"--cpu-shares", "512",
+				"--cpu-period", "100000",
+				"--cpu-quota", "50000",
+			)
+		},
+		Expected: test.Expects(expect.ExitCodeSuccess, nil, nil),
+	}
+
+	testCase.Run(t)
+}
+
+func TestBuildCPUSet(t *testing.T) {
+	nerdtest.Setup()
+
+	dockerfile := fmt.Sprintf(`FROM %s
+RUN test "$(cat /sys/fs/cgroup/cpuset.cpus)" = "0"
+RUN test "$(cat /sys/fs/cgroup/cpuset.mems)" = "0"
+`, testutil.CommonImage)
+
+	testCase := &test.Case{
+		Require: require.All(
+			require.Not(require.Windows),
+			nerdtest.Build,
+			nerdtest.CGroupV2,
+			// Rootless buildkitd runs RUN steps without cgroup controllers, so the limits can't be read back.
+			// TODO: drop this once https://github.com/moby/buildkit/pull/7289 lands.
+			// TODO: enable for rootless once https://github.com/moby/buildkit/pull/7289 is available.
+			require.Not(nerdtest.Rootless),
+		),
+		Cleanup: func(data test.Data, helpers test.Helpers) {
+			helpers.Anyhow("rmi", "-f", data.Identifier())
+		},
+		Setup: func(data test.Data, helpers test.Helpers) {
+			data.Temp().Save(dockerfile, "Dockerfile")
+		},
+		Command: func(data test.Data, helpers test.Helpers) test.TestableCommand {
+			return helpers.Command(
+				"build", data.Temp().Path(),
+				"-t", data.Identifier(),
+				"--no-cache",
+				"--cpuset-cpus", "0",
+				"--cpuset-mems", "0",
+			)
+		},
+		Expected: test.Expects(expect.ExitCodeSuccess, nil, nil),
+	}
+
+	testCase.Run(t)
+}
+
+func TestBuildInvalidMemoryLimits(t *testing.T) {
+	nerdtest.Setup()
+
+	setup := func(data test.Data, helpers test.Helpers) {
+		data.Temp().Save(fmt.Sprintf("FROM %s\n", testutil.CommonImage), "Dockerfile")
+	}
+
+	// The validation is done by nerdctl itself, before anything is sent to BuildKit.
+	// docker build (BuildKit) accepts the swap flags without checking them, so those cases are nerdctl only.
+	testCase := &test.Case{
+		Require: require.All(
+			nerdtest.Build,
+		),
+		SubTests: []*test.Case{
+			{
+				Description: "memory-swap without memory",
+				Require:     require.Not(nerdtest.Docker),
+				Setup:       setup,
+				Command: func(data test.Data, helpers test.Helpers) test.TestableCommand {
+					return helpers.Command("build", data.Temp().Path(), "--memory-swap", "1g")
+				},
+				Expected: test.Expects(expect.ExitCodeGenericFail, nil, nil),
+			},
+			{
+				Description: "memory-swap smaller than memory",
+				Require:     require.Not(nerdtest.Docker),
+				Setup:       setup,
+				Command: func(data test.Data, helpers test.Helpers) test.TestableCommand {
+					return helpers.Command("build", data.Temp().Path(), "--memory", "1g", "--memory-swap", "512m")
+				},
+				Expected: test.Expects(expect.ExitCodeGenericFail, nil, nil),
+			},
+			{
+				Description: "invalid memory",
+				Setup:       setup,
+				Command: func(data test.Data, helpers test.Helpers) test.TestableCommand {
+					return helpers.Command("build", data.Temp().Path(), "--memory", "lots")
+				},
+				Expected: test.Expects(expect.ExitCodeGenericFail, nil, nil),
+			},
+		},
+	}
+
+	testCase.Run(t)
+}
+
 func TestBuildWithBuildkitConfig(t *testing.T) {
 	nerdtest.Setup()
 

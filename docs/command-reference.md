@@ -812,7 +812,15 @@ Flags:
 - :whale: `--add-host`: Add a custom host-to-IP mapping (format: `host:ip`)
 - :whale: `--ulimit`: Ulimit options for `RUN` instructions (format: `name=soft[:hard]`, e.g. `nofile=1024:2048`)
 - :whale: `--shm-size`: Size of `/dev/shm` for `RUN` instructions (e.g. `64m`)
-  These two flags apply to each `RUN` instruction separately, not to the build as a whole.
+- :whale: `-m, --memory`: Memory limit for `RUN` instructions (e.g. `512m`)
+- :whale: `--memory-swap`: Swap limit equal to memory plus swap for `RUN` instructions: `-1` to enable unlimited swap
+- :whale: `--cpu-shares`: CPU shares (relative weight) for `RUN` instructions
+- :whale: `--cpu-period`: Limit the CPU CFS (Completely Fair Scheduler) period for `RUN` instructions
+- :whale: `--cpu-quota`: Limit the CPU CFS (Completely Fair Scheduler) quota for `RUN` instructions
+- :whale: `--cpuset-cpus`: CPUs in which to allow `RUN` instructions (`0-3`, `0,1`)
+- :whale: `--cpuset-mems`: Memory nodes in which to allow `RUN` instructions (`0-3`, `0,1`)
+  These flags apply to each `RUN` instruction separately, not to the build as a whole.
+  The memory and cpu flags need BuildKit v0.31 or later.
 - :nerd_face: `--source-policy-file`: BuildKit source policy JSON file for reproducible builds. See [BuildKit build-repro docs](https://github.com/moby/buildkit/blob/master/docs/build-repro.md).
   For compatibility with Docker Buildx, the `EXPERIMENTAL_BUILDKIT_SOURCE_POLICY` environment variable is also supported. Example no-op policy: `{"rules":[]}`
 
