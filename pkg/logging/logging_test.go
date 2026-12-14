@@ -644,8 +644,8 @@ func TestLoggingProcessAdapterDrainsOutputAfterTheExit(t *testing.T) {
 	}()
 
 	// The first chunk keeps the reader in the driver; the second waits in the
-	// pipe behind it when the exit arrives. The write ends stay open, as the
-	// shim keeps them for a non-terminal container.
+	// pipe behind it when the exit arrives. The write ends stay open until
+	// then, as the shim keeps them for a non-terminal container.
 	_, err = stdoutW.WriteString("first\n")
 	assert.NilError(t, err)
 	<-driver.entered
@@ -656,6 +656,11 @@ func TestLoggingProcessAdapterDrainsOutputAfterTheExit(t *testing.T) {
 	// Long enough for an immediate cancel to have happened.
 	time.Sleep(100 * time.Millisecond)
 	close(driver.release)
+	// On windows cancelreader can interrupt a console read but not a pipe
+	// read, so the readers there only end at EOF. The output already in the
+	// pipe is still read first, so this does not hide a lost chunk.
+	stdoutW.Close()
+	stderrW.Close()
 
 	select {
 	case err := <-done:
