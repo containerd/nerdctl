@@ -40,12 +40,12 @@ require (
 	github.com/opencontainers/image-spec v1.1.1
 	github.com/opencontainers/runtime-spec v1.3.0
 	github.com/opencontainers/selinux v1.15.1 //gomodjail:unconfined
-	golang.org/x/crypto v0.60.0
-	golang.org/x/net v0.64.0 //gomodjail:unconfined
+	golang.org/x/crypto v0.61.0
+	golang.org/x/net v0.65.0 //gomodjail:unconfined
 	golang.org/x/sync v0.25.0 //gomodjail:unconfined
 	golang.org/x/sys v0.51.0 //gomodjail:unconfined
-	golang.org/x/term v0.48.0 //gomodjail:unconfined
-	golang.org/x/text v0.44.0
+	golang.org/x/term v0.49.0 //gomodjail:unconfined
+	golang.org/x/text v0.45.0
 )
 
 require (
