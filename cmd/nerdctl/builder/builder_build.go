@@ -51,6 +51,13 @@ If Dockerfile is not present and -f is not specified, it will look for Container
 	// ulimit is defined as StringSlice, not StringArray, to match "nerdctl run --ulimit"
 	cmd.Flags().StringSlice("ulimit", nil, "Ulimit options for RUN instructions (format: \"name=soft[:hard]\")")
 	cmd.Flags().String("shm-size", "", "Size of /dev/shm for RUN instructions")
+	cmd.Flags().StringP("memory", "m", "", "Memory limit for RUN instructions")
+	cmd.Flags().String("memory-swap", "", "Swap limit equal to memory plus swap for RUN instructions: '-1' to enable unlimited swap")
+	cmd.Flags().Uint64("cpu-shares", 0, "CPU shares (relative weight) for RUN instructions")
+	cmd.Flags().Uint64("cpu-period", 0, "Limit the CPU CFS (Completely Fair Scheduler) period for RUN instructions")
+	cmd.Flags().Int64("cpu-quota", 0, "Limit the CPU CFS (Completely Fair Scheduler) quota for RUN instructions")
+	cmd.Flags().String("cpuset-cpus", "", "CPUs in which to allow RUN instructions (0-3, 0,1)")
+	cmd.Flags().String("cpuset-mems", "", "MEMs in which to allow RUN instructions (0-3, 0,1)")
 	cmd.Flags().StringArrayP("tag", "t", nil, "Name and optionally a tag in the 'name:tag' format")
 	cmd.Flags().StringP("file", "f", "", "Name of the Dockerfile")
 	cmd.Flags().String("target", "", "Set the target build stage to build")
@@ -203,6 +210,41 @@ func processBuildCommandFlag(cmd *cobra.Command, args []string) (types.BuilderBu
 	if err != nil {
 		return types.BuilderBuildOptions{}, err
 	}
+	memoryStr, err := cmd.Flags().GetString("memory")
+	if err != nil {
+		return types.BuilderBuildOptions{}, err
+	}
+	memorySwapStr, err := cmd.Flags().GetString("memory-swap")
+	if err != nil {
+		return types.BuilderBuildOptions{}, err
+	}
+	memory, memorySwap, err := parseMemoryLimits(memoryStr, memorySwapStr)
+	if err != nil {
+		return types.BuilderBuildOptions{}, err
+	}
+	cpuShares, err := cmd.Flags().GetUint64("cpu-shares")
+	if err != nil {
+		return types.BuilderBuildOptions{}, err
+	}
+	cpuPeriod, err := cmd.Flags().GetUint64("cpu-period")
+	if err != nil {
+		return types.BuilderBuildOptions{}, err
+	}
+	cpuQuota, err := cmd.Flags().GetInt64("cpu-quota")
+	if err != nil {
+		return types.BuilderBuildOptions{}, err
+	}
+	if cpuQuota < 0 {
+		return types.BuilderBuildOptions{}, fmt.Errorf("invalid cpu-quota %d: must not be negative", cpuQuota)
+	}
+	cpusetCPUs, err := cmd.Flags().GetString("cpuset-cpus")
+	if err != nil {
+		return types.BuilderBuildOptions{}, err
+	}
+	cpusetMems, err := cmd.Flags().GetString("cpuset-mems")
+	if err != nil {
+		return types.BuilderBuildOptions{}, err
+	}
 
 	attest, err := cmd.Flags().GetStringArray("attest")
 	if err != nil {
@@ -270,6 +312,13 @@ func processBuildCommandFlag(cmd *cobra.Command, args []string) (types.BuilderBu
 		SourcePolicyFile:     sourcePolicyFile,
 		Ulimit:               ulimit,
 		ShmSize:              shmSize,
+		Memory:               memory,
+		MemorySwap:           memorySwap,
+		CPUShares:            cpuShares,
+		CPUPeriod:            cpuPeriod,
+		CPUQuota:             cpuQuota,
+		CPUSetCPUs:           cpusetCPUs,
+		CPUSetMems:           cpusetMems,
 	}, nil
 }
 
@@ -328,4 +377,38 @@ func parseShmSize(s string) (int64, error) {
 		return 0, fmt.Errorf("invalid shm-size %q: must be greater than 0", s)
 	}
 	return size, nil
+}
+
+// parseMemoryLimits converts the --memory and --memory-swap values to bytes, with the same
+// rules as "docker build": --memory-swap is memory plus swap, so it needs --memory and can't be
+// smaller than it, and "-1" means unlimited swap. Empty values return 0.
+func parseMemoryLimits(memoryStr, memorySwapStr string) (int64, int64, error) {
+	var memory, memorySwap int64
+	if memoryStr != "" {
+		var err error
+		memory, err = units.RAMInBytes(memoryStr)
+		if err != nil {
+			return 0, 0, fmt.Errorf("invalid memory %q: %w", memoryStr, err)
+		}
+		if memory <= 0 {
+			return 0, 0, fmt.Errorf("invalid memory %q: must be greater than 0", memoryStr)
+		}
+	}
+	if memorySwapStr == "" {
+		return memory, 0, nil
+	}
+	if memory == 0 {
+		return 0, 0, errors.New("--memory-swap requires --memory to be set")
+	}
+	if memorySwapStr == "-1" {
+		return memory, -1, nil
+	}
+	memorySwap, err := units.RAMInBytes(memorySwapStr)
+	if err != nil {
+		return 0, 0, fmt.Errorf("invalid memory-swap %q: %w", memorySwapStr, err)
+	}
+	if memorySwap < memory {
+		return 0, 0, fmt.Errorf("invalid memory-swap %q: must be -1 or at least the memory limit", memorySwapStr)
+	}
+	return memory, memorySwap, nil
 }

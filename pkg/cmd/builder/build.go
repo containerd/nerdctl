@@ -508,6 +508,7 @@ func generateBuildctlArgs(ctx context.Context, client *containerd.Client, option
 		return "", nil, false, "", nil, nil, err
 	}
 	buildctlArgs = append(buildctlArgs, resourceArgs...)
+	buildctlArgs = append(buildctlArgs, buildctlLinuxResourceArgs(options)...)
 
 	// Source policy file: use explicit option if set, otherwise fallback to env var for Buildx compatibility
 	if sourcePolicyFile := GetEffectiveSourcePolicyFile(options.SourcePolicyFile); sourcePolicyFile != "" {
@@ -687,4 +688,33 @@ func buildctlResourceArgs(ulimits []string, shmSize int64) ([]string, error) {
 		args = append(args, "--opt=shm-size="+strconv.FormatInt(shmSize, 10))
 	}
 	return args, nil
+}
+
+// buildctlLinuxResourceArgs converts the memory and cpu limits into dockerfile frontend
+// attributes. Like --ulimit, they apply to each RUN instruction, not to the build as a whole.
+// They need BuildKit v0.31 or later.
+func buildctlLinuxResourceArgs(options types.BuilderBuildOptions) []string {
+	var args []string
+	if options.Memory > 0 {
+		args = append(args, "--opt=memory="+strconv.FormatInt(options.Memory, 10))
+	}
+	if options.MemorySwap != 0 {
+		args = append(args, "--opt=memswap="+strconv.FormatInt(options.MemorySwap, 10))
+	}
+	if options.CPUShares > 0 {
+		args = append(args, "--opt=cpushares="+strconv.FormatUint(options.CPUShares, 10))
+	}
+	if options.CPUPeriod > 0 {
+		args = append(args, "--opt=cpuperiod="+strconv.FormatUint(options.CPUPeriod, 10))
+	}
+	if options.CPUQuota > 0 {
+		args = append(args, "--opt=cpuquota="+strconv.FormatInt(options.CPUQuota, 10))
+	}
+	if options.CPUSetCPUs != "" {
+		args = append(args, "--opt=cpusetcpus="+options.CPUSetCPUs)
+	}
+	if options.CPUSetMems != "" {
+		args = append(args, "--opt=cpusetmems="+options.CPUSetMems)
+	}
+	return args
 }

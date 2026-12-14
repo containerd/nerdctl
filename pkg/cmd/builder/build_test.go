@@ -25,6 +25,8 @@ import (
 
 	specs "github.com/opencontainers/image-spec/specs-go/v1"
 	"gotest.tools/v3/assert"
+
+	"github.com/containerd/nerdctl/v2/pkg/api/types"
 )
 
 // fakePlatformParser is a hand-rolled test double for PlatformParser.
@@ -388,6 +390,66 @@ func TestBuildctlResourceArgs(t *testing.T) {
 			}
 			assert.NilError(t, err)
 			assert.DeepEqual(t, args, tc.expected)
+		})
+	}
+}
+
+func TestBuildctlLinuxResourceArgs(t *testing.T) {
+	t.Parallel()
+
+	tests := []struct {
+		name     string
+		options  types.BuilderBuildOptions
+		expected []string
+	}{
+		{
+			name:     "no limits",
+			expected: nil,
+		},
+		{
+			name:     "memory",
+			options:  types.BuilderBuildOptions{Memory: 512 << 20},
+			expected: []string{"--opt=memory=536870912"},
+		},
+		{
+			name:    "memory and swap",
+			options: types.BuilderBuildOptions{Memory: 512 << 20, MemorySwap: 1 << 30},
+			expected: []string{
+				"--opt=memory=536870912",
+				"--opt=memswap=1073741824",
+			},
+		},
+		{
+			name:    "unlimited swap",
+			options: types.BuilderBuildOptions{Memory: 512 << 20, MemorySwap: -1},
+			expected: []string{
+				"--opt=memory=536870912",
+				"--opt=memswap=-1",
+			},
+		},
+		{
+			name:    "cpu shares, period and quota",
+			options: types.BuilderBuildOptions{CPUShares: 512, CPUPeriod: 100000, CPUQuota: 50000},
+			expected: []string{
+				"--opt=cpushares=512",
+				"--opt=cpuperiod=100000",
+				"--opt=cpuquota=50000",
+			},
+		},
+		{
+			name:    "cpuset",
+			options: types.BuilderBuildOptions{CPUSetCPUs: "0-1", CPUSetMems: "0"},
+			expected: []string{
+				"--opt=cpusetcpus=0-1",
+				"--opt=cpusetmems=0",
+			},
+		},
+	}
+
+	for _, tc := range tests {
+		t.Run(tc.name, func(t *testing.T) {
+			t.Parallel()
+			assert.DeepEqual(t, buildctlLinuxResourceArgs(tc.options), tc.expected)
 		})
 	}
 }
