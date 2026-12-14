@@ -24,9 +24,10 @@ import (
 	"path/filepath"
 	"testing"
 
+	"github.com/opencontainers/runtime-spec/specs-go"
+
 	"github.com/containerd/nerdctl/v2/pkg/clientutil"
 	"github.com/containerd/nerdctl/v2/pkg/labels"
-	"github.com/opencontainers/runtime-spec/specs-go"
 )
 
 func TestDataStoreFromState(t *testing.T) {
