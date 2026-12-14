@@ -145,6 +145,50 @@ func TestReadJSONLogsDrainsOnStop(t *testing.T) {
 	}
 }
 
+// TestReadJSONLogsFollowsPartialEntry verifies that following a log file waits
+// for an entry that is only partly written, and prints it and the entry after
+// it once they are complete.
+// Regression test for https://github.com/containerd/nerdctl/issues/5390
+func TestReadJSONLogsFollowsPartialEntry(t *testing.T) {
+	file, err := os.CreateTemp(t.TempDir(), "logfile")
+	if err != nil {
+		t.Fatalf("unable to create temp file: %v", err)
+	}
+	defer file.Close()
+	const first = `{"log":"first\n","stream":"stdout","time":"2024-07-12T03:09:24.916296732Z"}` + "\n"
+	const second = `{"log":"second\n","stream":"stdout","time":"2024-07-12T03:09:24.916296732Z"}` + "\n"
+	const split = 20
+	file.WriteString(first[:split])
+
+	stdoutBuf := bytes.NewBuffer(nil)
+	stderrBuf := bytes.NewBuffer(nil)
+	stopChan := make(chan os.Signal)
+	done := make(chan error)
+	go func() {
+		lvOpts := LogViewOptions{
+			LogPath: file.Name(),
+			Follow:  true,
+		}
+		done <- viewLogsJSONFileDirect(lvOpts, file.Name(), stdoutBuf, stderrBuf, stopChan)
+	}()
+
+	// Let the follower read the partial entry before the rest is written.
+	time.Sleep(50 * time.Millisecond)
+	file.WriteString(first[split:] + second)
+	close(stopChan)
+
+	if err := <-done; err != nil {
+		t.Fatal(err.Error())
+	}
+	if stderrBuf.Len() > 0 {
+		t.Fatalf("Stderr: %v", stderrBuf.String())
+	}
+	const expected = "first\nsecond\n"
+	if actual := stdoutBuf.String(); expected != actual {
+		t.Fatalf("Actual output does not match expected.\nActual:  %q\nExpected: %q\n", actual, expected)
+	}
+}
+
 func TestReadJSONLogs(t *testing.T) {
 	file, err := os.CreateTemp("", "TestFollowLogs")
 	if err != nil {
