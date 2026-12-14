@@ -49,6 +49,10 @@ import (
 )
 
 func Import(ctx context.Context, client *containerd.Client, options types.ImageImportOptions) (string, error) {
+	if err := validateImport(options); err != nil {
+		return "", err
+	}
+
 	prefix := options.Reference
 	if prefix == "" {
 		prefix = fmt.Sprintf("import-%s", time.Now().Format("2006-01-02"))
@@ -100,6 +104,10 @@ func Import(ctx context.Context, client *containerd.Client, options types.ImageI
 	return imageName, nil
 }
 
+func validateImport(options types.ImageImportOptions) error {
+	return applyChanges(&ocispec.ImageConfig{}, options.Changes)
+}
+
 func ensureOCIArchive(ctx context.Context, client *containerd.Client, r io.ReadCloser, options types.ImageImportOptions, prefix string) (io.ReadCloser, func(), error) {
 	buf := &bytes.Buffer{}
 	tee := io.TeeReader(r, buf)
@@ -111,6 +119,10 @@ func ensureOCIArchive(ctx context.Context, client *containerd.Client, r io.ReadC
 
 	combined := io.NopCloser(io.MultiReader(buf, r))
 	if isStandardArchive {
+		if len(options.Changes) > 0 {
+			r.Close()
+			return nil, func() {}, fmt.Errorf("--change only applies to a rootfs tarball")
+		}
 		return combined, func() { r.Close() }, nil
 	}
 
@@ -266,6 +278,11 @@ func buildImageConfig(diffID digest.Digest, options types.ImageImportOptions) ([
 			Created: &created,
 			Comment: options.Message,
 		}},
+	}
+
+	// Apply any --change instructions to the fresh config.
+	if err := applyChanges(&imgConfig.Config, options.Changes); err != nil {
+		return nil, "", err
 	}
 
 	configJSON, err := json.Marshal(imgConfig)
