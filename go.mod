@@ -24,11 +24,11 @@ require (
 	github.com/containerd/stargz-snapshotter/estargz v0.19.1 //gomodjail:unconfined
 	github.com/containerd/stargz-snapshotter/ipfs v0.19.1 //gomodjail:unconfined
 	github.com/containerd/typeurl/v2 v2.3.0
-	github.com/docker/cli v29.10.1+incompatible //gomodjail:unconfined
+	github.com/docker/cli v29.10.2+incompatible //gomodjail:unconfined
 	github.com/docker/go-connections v0.8.2 //gomodjail:unconfined
 	github.com/docker/go-units v0.5.0
 	github.com/moby/buildkit v0.35.1
-	github.com/moby/moby/client v0.6.3 //gomodjail:unconfined
+	github.com/moby/moby/client v0.6.4 //gomodjail:unconfined
 	github.com/moby/moby/v2 v2.0.0-beta.31 //gomodjail:unconfined
 	github.com/moby/sys/mount v0.3.5 //gomodjail:unconfined
 	github.com/moby/sys/mountinfo v0.7.4 //gomodjail:unconfined
@@ -95,7 +95,7 @@ require (
 	github.com/docker/docker-credential-helpers v0.9.9 // indirect
 	github.com/moby/docker-image-spec v1.3.1 // indirect
 	github.com/moby/locker v1.0.1 // indirect
-	github.com/moby/moby/api v1.57.0 // indirect
+	github.com/moby/moby/api v1.57.1 // indirect
 	github.com/moby/sys/symlink v0.3.0 // indirect
 	golang.org/x/exp v0.0.0-20260908205506-85c1c2202aba // indirect
 )
