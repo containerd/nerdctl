@@ -90,22 +90,32 @@ services:
 			Command: func(data test.Data, helpers test.Helpers) test.TestableCommand {
 				cmd := helpers.Command("compose", "-f", data.Labels().Get("composeYAML"), "attach", "svc0")
 				cmd.WithPseudoTTY()
-				// compose attach loads the project and runs nerdctl attach in a subprocess first, which can
-				// take several seconds on slow machines, and input that is pending together with the detach
-				// keys when nerdctl attach starts can be lost (see TestAttach). So send the command once a
-				// second for a while, then detach: whenever attach is up, a later command reaches the container.
+				// compose attach waits for the compose lock and then runs nerdctl attach in a subprocess, so there
+				// is no telling how long it takes to connect, and input that is pending together with the detach
+				// keys when nerdctl attach starts can be lost (see TestAttach). So keep sending the command until
+				// it has run in the container, and only then detach.
+				container := data.Labels().Get("containerName")
 				cmd.WithFeeder(func() io.Reader {
 					reader, writer := io.Pipe()
 					go func() {
-						for range 10 {
+						defer writer.Close()
+						for deadline := time.Now().Add(2 * time.Minute); time.Now().Before(deadline); {
 							if _, err := writer.Write([]byte("echo mark${NON}mark | tee -a /tmp/attached\n")); err != nil {
 								return
 							}
 							time.Sleep(time.Second)
+							var written string
+							helpers.Command("exec", container, "cat", "/tmp/attached").Run(&test.Expected{
+								ExitCode: expect.ExitCodeNoCheck,
+								Output:   func(stdout string, t tig.T) { written = stdout },
+							})
+							if strings.Contains(written, "markmark") {
+								break
+							}
 						}
+						time.Sleep(time.Second)
 						// ctrl+p and ctrl+q (see https://en.wikipedia.org/wiki/C0_and_C1_control_codes)
 						_, _ = writer.Write([]byte{16, 17})
-						_ = writer.Close()
 					}()
 					return reader
 				})
@@ -124,24 +134,11 @@ services:
 						if strings.Contains(stdout, "markmark") {
 							return
 						}
-						container := data.Labels().Get("containerName")
 						var written string
-						logOutput := func(out *string) *test.Expected {
-							return &test.Expected{
-								ExitCode: expect.ExitCodeNoCheck,
-								Output:   func(stdout string, t tig.T) { *out = stdout },
-							}
-						}
-						helpers.Command("exec", container, "cat", "/tmp/attached").Run(logOutput(&written))
-						if !strings.Contains(written, "markmark") {
-							// TODO: temporary, to find out why the input is lost on some CI runs.
-							var procs, state string
-							helpers.Command("exec", container, "sh", "-c",
-								"ps -o pid,stat,args; ls -l /proc/1/fd; grep -E 'State|SigBlk|SigIgn' /proc/1/status").
-								Run(logOutput(&procs))
-							helpers.Command("inspect", "--format", "{{json .State}}", container).Run(logOutput(&state))
-							t.Log("container processes:\n" + procs + "\nstate: " + state)
-						}
+						helpers.Command("exec", data.Labels().Get("containerName"), "cat", "/tmp/attached").Run(&test.Expected{
+							ExitCode: expect.ExitCodeNoCheck,
+							Output:   func(stdout string, t tig.T) { written = stdout },
+						})
 						assert.Assert(t, strings.Contains(written, "markmark"),
 							"the command sent through attach did not run in the container")
 					},
