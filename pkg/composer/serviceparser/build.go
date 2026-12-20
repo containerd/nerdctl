@@ -53,8 +53,10 @@ func BuildContextServices(svc *types.ServiceConfig) []string {
 // buildContextServiceImage returns the image that is built for the service
 // referred to by a "service:<name>" additional context.
 func buildContextServiceImage(project *types.Project, name string) (string, error) {
-	// Profiles may leave the service disabled, its image is still the context.
-	svc, ok := project.AllServices()[name]
+	if _, ok := project.DisabledServices[name]; ok {
+		return "", fmt.Errorf("service %q is disabled by its profiles: %w", name, errdefs.ErrInvalidArgument)
+	}
+	svc, ok := project.Services[name]
 	if !ok {
 		return "", fmt.Errorf("unknown service %q: %w", name, errdefs.ErrNotFound)
 	}

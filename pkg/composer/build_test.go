@@ -107,9 +107,8 @@ func TestBuildOrderDisabledContextService(t *testing.T) {
 		DisabledServices: types.Services{"base": base},
 	}
 
-	got, err := buildOrder(project, []string{"app"})
-	assert.NilError(t, err)
-	assert.DeepEqual(t, []string{"base", "app"}, got)
+	_, err := buildOrder(project, []string{"app"})
+	assert.ErrorContains(t, err, "disabled")
 
 	_, err = buildOrder(project, []string{"nope"})
 	assert.ErrorContains(t, err, "no such service")

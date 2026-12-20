@@ -191,7 +191,6 @@ func TestBuildContextServiceImageDisabled(t *testing.T) {
 		DisabledServices: types.Services{"base": base},
 	}
 
-	image, err := buildContextServiceImage(project, "base")
-	assert.NilError(t, err)
-	assert.Equal(t, DefaultImageName("proj", "base"), image)
+	_, err := buildContextServiceImage(project, "base")
+	assert.ErrorContains(t, err, "disabled")
 }

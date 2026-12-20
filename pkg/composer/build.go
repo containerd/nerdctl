@@ -71,13 +71,13 @@ func (c *Composer) buildService(ctx context.Context, name string, bo BuildOption
 	return c.buildServiceImage(ctx, ps.Image, ps.Build, ps.Unparsed.Platform, bo)
 }
 
-// buildServiceConfig looks name up among all the services of the project,
-// including the ones that profiles leave disabled. A service used as a
-// "service:<name>" build context is needed to build its dependent even when
-// no active profile enables it, which is what docker compose does as well.
+// buildServiceConfig looks up a service that is built, either because it was
+// asked for or because another service uses it as a "service:<name>" build
+// context. A service that profiles leave disabled is an error, as with docker
+// compose, which rejects such a reference when it loads the project.
 func buildServiceConfig(project *types.Project, name string) (types.ServiceConfig, error) {
-	if svc, ok := project.AllServices()[name]; ok {
-		return svc, nil
+	if _, ok := project.DisabledServices[name]; ok {
+		return types.ServiceConfig{}, fmt.Errorf("service %q is used as a build context but is disabled by its profiles: %w", name, errdefs.ErrInvalidArgument)
 	}
 	return project.GetService(name)
 }
