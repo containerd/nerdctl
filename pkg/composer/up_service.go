@@ -102,6 +102,42 @@ func (c *Composer) upServices(ctx context.Context, parsedServices []*servicepars
 	return nil
 }
 
+// buildContextImages builds the images of the services that ps uses as
+// "service:<name>" additional build contexts, so that they exist when ps is built.
+func (c *Composer) buildContextImages(ctx context.Context, ps *serviceparser.Service, forceBuild bool, bo BuildOptions) error {
+	order, err := buildOrder(c.project, []string{ps.Unparsed.Name})
+	if err != nil {
+		return err
+	}
+	for _, name := range order {
+		if name == ps.Unparsed.Name {
+			continue
+		}
+		svc, err := buildServiceConfig(c.project, name)
+		if err != nil {
+			return err
+		}
+		dep, err := serviceparser.Parse(c.project, svc)
+		if err != nil {
+			return err
+		}
+		if dep.Build == nil {
+			continue
+		}
+		if !dep.Build.Force && !forceBuild {
+			if ok, err := c.ImageExists(ctx, dep.Image); err != nil {
+				return err
+			} else if ok {
+				continue
+			}
+		}
+		if err := c.buildServiceImage(ctx, dep.Image, dep.Build, dep.Unparsed.Platform, bo); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
 func (c *Composer) ensureServiceImage(ctx context.Context, ps *serviceparser.Service, allowBuild, forceBuild bool, bo BuildOptions, quiet bool, pullModeArg string) error {
 	pullMode := ps.PullMode
 	if pullModeArg != "" {
@@ -109,15 +145,18 @@ func (c *Composer) ensureServiceImage(ctx context.Context, ps *serviceparser.Ser
 	}
 
 	if ps.Build != nil && allowBuild {
-		if ps.Build.Force || forceBuild {
-			if err := c.buildServiceImage(ctx, ps.Image, ps.Build, ps.Unparsed.Platform, bo); err != nil {
+		needBuild := ps.Build.Force || forceBuild
+		if !needBuild {
+			ok, err := c.ImageExists(ctx, ps.Image)
+			if err != nil {
 				return err
 			}
-			return c.ensureImageMountSources(ctx, ps, pullMode, quiet)
+			needBuild = !ok
 		}
-		if ok, err := c.ImageExists(ctx, ps.Image); err != nil {
-			return err
-		} else if !ok {
+		if needBuild {
+			if err := c.buildContextImages(ctx, ps, forceBuild, bo); err != nil {
+				return err
+			}
 			if err := c.buildServiceImage(ctx, ps.Image, ps.Build, ps.Unparsed.Platform, bo); err != nil {
 				return err
 			}

@@ -21,6 +21,7 @@ import (
 	"strings"
 	"testing"
 
+	"github.com/compose-spec/compose-go/v2/types"
 	"gotest.tools/v3/assert"
 
 	"github.com/containerd/nerdctl/v2/pkg/testutil"
@@ -115,4 +116,82 @@ secrets:
 	assert.Assert(t, func() bool {
 		return strings.TrimSpace(baz.Build.DockerfileInline) == "FROM random"
 	}())
+}
+
+func TestParseBuildServiceContext(t *testing.T) {
+	t.Parallel()
+
+	if runtime.GOOS == "windows" {
+		t.Skip("test is not compatible with windows")
+	}
+
+	const dockerComposeYAML = `
+services:
+  base:
+    build: ./basectx
+  named:
+    image: namedimg
+    build: ./namedctx
+  app:
+    build:
+      context: ./appctx
+      additional_contexts:
+        base_image: service:base
+        named_image: service:named
+        tools: ./tools
+        pinned: docker-image://alpine:3.20
+`
+	comp := testutil.NewComposeDir(t, dockerComposeYAML)
+	defer comp.CleanUp()
+
+	project, err := testutil.LoadProject(comp.YAMLFullPath(), comp.ProjectName(), nil)
+	assert.NilError(t, err)
+
+	appSvc, err := project.GetService("app")
+	assert.NilError(t, err)
+
+	assert.DeepEqual(t, []string{"base", "named"}, BuildContextServices(&appSvc))
+
+	app, err := Parse(project, appSvc)
+	assert.NilError(t, err)
+	assert.Assert(t, in(app.Build.BuildArgs, "--build-context=base_image=docker-image://"+DefaultImageName(project.Name, "base")))
+	assert.Assert(t, in(app.Build.BuildArgs, "--build-context=named_image=docker-image://namedimg"))
+	assert.Assert(t, in(app.Build.BuildArgs, "--build-context=tools="+project.RelativePath("tools")))
+	assert.Assert(t, in(app.Build.BuildArgs, "--build-context=pinned=docker-image://alpine:3.20"))
+
+	baseSvc, err := project.GetService("base")
+	assert.NilError(t, err)
+	assert.Equal(t, 0, len(BuildContextServices(&baseSvc)))
+}
+
+func TestBuildContextServiceImageErrors(t *testing.T) {
+	t.Parallel()
+
+	plain := types.ServiceConfig{Name: "plain"}
+	plain.Image = "plainimg"
+	project := &types.Project{
+		Name:     "proj",
+		Services: types.Services{"plain": plain},
+	}
+
+	_, err := buildContextServiceImage(project, "missing")
+	assert.ErrorContains(t, err, `unknown service "missing"`)
+
+	_, err = buildContextServiceImage(project, "plain")
+	assert.ErrorContains(t, err, `service "plain" has no build section`)
+}
+
+func TestBuildContextServiceImageDisabled(t *testing.T) {
+	t.Parallel()
+
+	base := types.ServiceConfig{Name: "base", Profiles: []string{"extra"}}
+	base.Build = &types.BuildConfig{Context: "."}
+	project := &types.Project{
+		Name:             "proj",
+		DisabledServices: types.Services{"base": base},
+	}
+
+	image, err := buildContextServiceImage(project, "base")
+	assert.NilError(t, err)
+	assert.Equal(t, DefaultImageName("proj", "base"), image)
 }

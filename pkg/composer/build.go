@@ -20,9 +20,11 @@ import (
 	"context"
 	"fmt"
 	"os"
+	"slices"
 
 	"github.com/compose-spec/compose-go/v2/types"
 
+	"github.com/containerd/errdefs"
 	"github.com/containerd/log"
 
 	"github.com/containerd/nerdctl/v2/pkg/composer/serviceparser"
@@ -35,16 +37,91 @@ type BuildOptions struct {
 }
 
 func (c *Composer) Build(ctx context.Context, bo BuildOptions, services []string) error {
-	return c.project.ForEachService(services, func(names string, svc *types.ServiceConfig) error {
-		ps, err := serviceparser.Parse(c.project, *svc)
+	var selected []string
+	if err := c.project.ForEachService(services, func(name string, _ *types.ServiceConfig) error {
+		selected = append(selected, name)
+		return nil
+	}, types.IgnoreDependencies); err != nil {
+		return err
+	}
+	order, err := buildOrder(c.project, selected)
+	if err != nil {
+		return err
+	}
+	for _, name := range order {
+		if err := c.buildService(ctx, name, bo); err != nil {
+			return err
+		}
+	}
+	return nil
+}
+
+func (c *Composer) buildService(ctx context.Context, name string, bo BuildOptions) error {
+	svc, err := c.project.GetService(name)
+	if err != nil {
+		return err
+	}
+	ps, err := serviceparser.Parse(c.project, svc)
+	if err != nil {
+		return err
+	}
+	if ps.Build == nil {
+		return nil
+	}
+	return c.buildServiceImage(ctx, ps.Image, ps.Build, ps.Unparsed.Platform, bo)
+}
+
+// buildServiceConfig looks name up among all the services of the project,
+// including the ones that profiles leave disabled. A service used as a
+// "service:<name>" build context is needed to build its dependent even when
+// no active profile enables it, which is what docker compose does as well.
+func buildServiceConfig(project *types.Project, name string) (types.ServiceConfig, error) {
+	if svc, ok := project.AllServices()[name]; ok {
+		return svc, nil
+	}
+	return project.GetService(name)
+}
+
+// buildOrder returns names together with the services they use as
+// "service:<name>" additional build contexts, directly or not, so that every
+// service comes after the services it depends on for its build.
+func buildOrder(project *types.Project, names []string) ([]string, error) {
+	var (
+		order   []string
+		visited = make(map[string]bool)
+		onStack = make(map[string]bool)
+		visit   func(name string) error
+	)
+	visit = func(name string) error {
+		if onStack[name] {
+			return fmt.Errorf("service %q: build contexts form a cycle: %w", name, errdefs.ErrInvalidArgument)
+		}
+		if visited[name] {
+			return nil
+		}
+		svc, err := buildServiceConfig(project, name)
 		if err != nil {
 			return err
 		}
-		if ps.Build != nil {
-			return c.buildServiceImage(ctx, ps.Image, ps.Build, ps.Unparsed.Platform, bo)
+		onStack[name] = true
+		for _, dep := range serviceparser.BuildContextServices(&svc) {
+			if err := visit(dep); err != nil {
+				return err
+			}
 		}
+		onStack[name] = false
+		visited[name] = true
+		order = append(order, name)
 		return nil
-	}, types.IgnoreDependencies)
+	}
+	sorted := slices.Clone(names)
+	slices.Sort(sorted)
+	for _, name := range sorted {
+		if err := visit(name); err != nil {
+			return nil, err
+		}
+	}
+	return order, nil
 }
 
 func (c *Composer) buildServiceImage(ctx context.Context, image string, b *serviceparser.Build, platform string, bo BuildOptions) error {

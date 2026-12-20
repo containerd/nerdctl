@@ -155,3 +155,56 @@ services:
 
 	testCase.Run(t)
 }
+
+func TestComposeBuildServiceContext(t *testing.T) {
+	testCase := nerdtest.Setup()
+
+	testCase.Require = nerdtest.Build
+
+	testCase.Setup = func(data test.Data, helpers test.Helpers) {
+		imageBase := data.Identifier("base")
+		imageApp := data.Identifier("app")
+
+		// app is listed before base on purpose: base has to be built first
+		// because app uses its image as a build context. base sits behind a
+		// profile that is not enabled, it still has to be built.
+		dockerComposeYAML := fmt.Sprintf(`
+services:
+  app:
+    image: %s
+    build:
+      context: .
+      dockerfile: App.Dockerfile
+      additional_contexts:
+        base_image: service:base
+  base:
+    image: %s
+    profiles: ["extra"]
+    build:
+      context: .
+      dockerfile: Base.Dockerfile
+`, imageApp, imageBase)
+
+		data.Temp().Save(dockerComposeYAML, "compose.yaml")
+		data.Temp().Save("FROM "+testutil.CommonImage+"\nCMD [\"echo\", \"from-base\"]\n", "Base.Dockerfile")
+		data.Temp().Save("FROM base_image\n", "App.Dockerfile")
+
+		data.Labels().Set("composeYaml", data.Temp().Path("compose.yaml"))
+		data.Labels().Set("imageBase", imageBase)
+		data.Labels().Set("imageApp", imageApp)
+	}
+
+	testCase.Command = func(data test.Data, helpers test.Helpers) test.TestableCommand {
+		return helpers.Command("compose", "-f", data.Labels().Get("composeYaml"), "build", "app")
+	}
+
+	testCase.Expected = test.Expects(expect.ExitCodeSuccess, nil, nil)
+
+	testCase.Cleanup = func(data test.Data, helpers test.Helpers) {
+		if data.Labels().Get("imageApp") != "" {
+			helpers.Anyhow("rmi", "-f", data.Labels().Get("imageApp"), data.Labels().Get("imageBase"))
+		}
+	}
+
+	testCase.Run(t)
+}
