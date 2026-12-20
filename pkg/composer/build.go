@@ -57,7 +57,7 @@ func (c *Composer) Build(ctx context.Context, bo BuildOptions, services []string
 }
 
 func (c *Composer) buildService(ctx context.Context, name string, bo BuildOptions) error {
-	svc, err := c.project.GetService(name)
+	svc, err := buildServiceConfig(c.project, name)
 	if err != nil {
 		return err
 	}
