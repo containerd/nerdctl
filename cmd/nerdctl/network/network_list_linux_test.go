@@ -137,6 +137,32 @@ func TestNetworkLsFilter(t *testing.T) {
 				}
 			},
 		},
+		{
+			Description: "no-trunc with quiet",
+			Command: func(data test.Data, helpers test.Helpers) test.TestableCommand {
+				return helpers.Command("network", "ls", "--quiet", "--no-trunc", "--filter", "name="+data.Labels().Get("net2"))
+			},
+			Expected: func(data test.Data, helpers test.Helpers) *test.Expected {
+				return &test.Expected{
+					Output: func(stdout string, t tig.T) {
+						assert.Equal(t, strings.TrimSpace(stdout), strings.TrimSpace(data.Labels().Get("netID2")))
+					},
+				}
+			},
+		},
+		{
+			Description: "no-trunc with format",
+			Command: func(data test.Data, helpers test.Helpers) test.TestableCommand {
+				return helpers.Command("network", "ls", "--no-trunc", "--format", "{{.ID}}", "--filter", "name="+data.Labels().Get("net1"))
+			},
+			Expected: func(data test.Data, helpers test.Helpers) *test.Expected {
+				return &test.Expected{
+					Output: func(stdout string, t tig.T) {
+						assert.Equal(t, strings.TrimSpace(stdout), strings.TrimSpace(data.Labels().Get("netID1")))
+					},
+				}
+			},
+		},
 	}
 
 	testCase.Run(t)

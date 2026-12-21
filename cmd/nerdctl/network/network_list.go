@@ -37,6 +37,7 @@ func listCommand() *cobra.Command {
 	cmd.Flags().BoolP("quiet", "q", false, "Only display network IDs")
 	cmd.Flags().StringSliceP("filter", "f", []string{}, "Provide filter values (e.g. \"name=default\")")
 	cmd.Flags().String("format", "", "Format the output using the given Go template, e.g, '{{json .}}'")
+	cmd.Flags().Bool("no-trunc", false, "Don't truncate output")
 	cmd.RegisterFlagCompletionFunc("format", func(cmd *cobra.Command, args []string, toComplete string) ([]string, cobra.ShellCompDirective) {
 		return []string{"json", "table", "wide"}, cobra.ShellCompDirectiveNoFileComp
 	})
@@ -60,11 +61,16 @@ func listAction(cmd *cobra.Command, args []string) error {
 	if err != nil {
 		return err
 	}
+	noTrunc, err := cmd.Flags().GetBool("no-trunc")
+	if err != nil {
+		return err
+	}
 	return network.List(cmd.Context(), types.NetworkListOptions{
 		GOptions: globalOptions,
 		Quiet:    quiet,
 		Format:   format,
 		Filters:  filters,
+		NoTrunc:  noTrunc,
 		Stdout:   cmd.OutOrStdout(),
 	})
 }
