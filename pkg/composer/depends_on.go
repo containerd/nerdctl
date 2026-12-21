@@ -71,6 +71,10 @@ func (c *Composer) waitForDependencies(ctx context.Context, ps *serviceparser.Se
 }
 
 func (c *Composer) waitServiceHealthy(ctx context.Context, service string) error {
+	if !healthcheck.ProbesScheduled(c.config) {
+		// Nothing would ever move the health state off "starting", so fail now instead of waiting forever.
+		return fmt.Errorf("service %s can't be waited on: health probes need systemd, and are not scheduled on this host (rootless, no systemd, or disable_hc_systemd)", service)
+	}
 	containers, err := c.Containers(ctx, service)
 	if err != nil {
 		return err

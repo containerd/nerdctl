@@ -161,6 +161,23 @@ func writeHealthStateToLabels(ctx context.Context, container containerd.Containe
 	return nil
 }
 
+// ResetHealthState clears the health state of a container, so that a task started
+// after a stop doesn't report the state the previous task ended with.
+func ResetHealthState(ctx context.Context, container containerd.Container) error {
+	lbs, err := container.Labels(ctx)
+	if err != nil {
+		return fmt.Errorf("failed to get container labels: %w", err)
+	}
+	if lbs[labels.HealthState] == "" {
+		return nil
+	}
+	lbs[labels.HealthState] = ""
+	if _, err := container.SetLabels(ctx, lbs); err != nil {
+		return fmt.Errorf("failed to reset the health state: %w", err)
+	}
+	return nil
+}
+
 // readHealthStateFromLabels reads the health state from container labels
 func readHealthStateFromLabels(ctx context.Context, container containerd.Container) (*HealthState, error) {
 	lbs, err := container.Labels(ctx)
