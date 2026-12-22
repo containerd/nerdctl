@@ -311,7 +311,7 @@ func Create(ctx context.Context, client *containerd.Client, args []string, netMa
 	// 1, nerdctl run --name demo -it imagename
 	// 2, ctrl + c to stop demo container
 	// 3, nerdctl start/restart demo
-	logConfig, err := generateLogConfig(dataStore, id, options.LogDriver, options.LogOpt, options.GOptions.Namespace, options.GOptions.Address)
+	logConfig, err := generateLogConfig(dataStore, id, options)
 	if err != nil {
 		return nil, generateRemoveStateDirFunc(ctx, id, internalLabels), err
 	}
@@ -663,17 +663,44 @@ func generateRootfsOpts(args []string, id string, ensured *imgutil.EnsuredImage,
 	return opts, cOpts, nil
 }
 
-// GenerateLogURI generates a log URI for the current container store
-func GenerateLogURI(dataStore string) (*url.URL, error) {
+// GenerateLogURI generates a log URI for the current container store.
+//
+// logBinary optionally names an external binary implementing the same logging
+// plugin protocol as nerdctl, to be used as the log driver instead of the nerdctl
+// executable itself. It can be an absolute path, or a name to be looked up in
+// $PATH. When it is empty, or when no such binary can be found, nerdctl falls
+// back to using its own executable.
+func GenerateLogURI(dataStore, logBinary string) (*url.URL, error) {
 	selfExe, err := os.Executable()
 	if err != nil {
 		return nil, err
+	}
+	if externalExe := resolveLogBinary(logBinary, selfExe); externalExe != "" {
+		selfExe = externalExe
 	}
 	args := map[string]string{
 		logging.MagicArgv1: dataStore,
 	}
 
 	return cio.LogURIGenerator("binary", selfExe, args)
+}
+
+// resolveLogBinary returns the absolute path of the external logging binary to
+// use, or an empty string when nerdctl should use its own executable instead.
+func resolveLogBinary(logBinary, selfExe string) string {
+	if logBinary == "" {
+		return ""
+	}
+	externalExe, err := exec.LookPath(logBinary)
+	if err != nil {
+		log.L.WithError(err).Warnf("failed to find the external logging binary %q, falling back to %q", logBinary, selfExe)
+		return ""
+	}
+	if absExe, err := filepath.Abs(externalExe); err == nil {
+		externalExe = absExe
+	}
+	log.L.Debugf("using the external logging binary %q", externalExe)
+	return externalExe
 }
 
 func isHostNetwork(netOpts types.NetworkOptions) bool {
@@ -1206,9 +1233,17 @@ func writeCIDFile(path, id string) error {
 	return err
 }
 
-// generateLogConfig creates a LogConfig for the current container store
-func generateLogConfig(dataStore string, id string, logDriver string, logOpt []string, ns, address string) (logConfig logging.LogConfig, err error) {
+// generateLogConfig creates a LogConfig for the current container store.
+//
+// The logging binary defaults to the nerdctl executable itself. It can be
+// overridden per driver with `log_driver_binaries` in nerdctl.toml (see
+// docs/config.md), in which case the configured external binary implements the
+// driver instead.
+func generateLogConfig(dataStore, id string, options types.ContainerCreateOptions) (logConfig logging.LogConfig, err error) {
 	var u *url.URL
+	logDriver := options.LogDriver
+	logOpt := options.LogOpt
+	ns, address := options.GOptions.Namespace, options.GOptions.Address
 	if u, err = url.Parse(logDriver); err == nil && (u.Scheme != "" || logDriver == "none") {
 		logConfig.LogURI = logDriver
 	} else {
@@ -1241,7 +1276,7 @@ func generateLogConfig(dataStore string, id string, logDriver string, logOpt []s
 			return logConfig, err
 		}
 
-		lu, err = GenerateLogURI(dataStore)
+		lu, err = GenerateLogURI(dataStore, options.GOptions.LogDriverBinaries[logDriver])
 		if err != nil {
 			return logConfig, err
 		}

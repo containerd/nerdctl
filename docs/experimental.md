@@ -13,3 +13,4 @@ See [`./config.md`](config.md) about how to enable these features.
 - [Rootless container networking acceleration with bypass4netns](./rootless.md#bypass4netns)
 - [Interactive debugging of Dockerfile](./builder-debug.md)
 - Kubernetes (`cri`) log viewer: `nerdctl --namespace=k8s.io logs`
+- External container logging binaries, one per driver: `log_driver_binaries` in `nerdctl.toml`, or `$NERDCTL_LOG_DRIVER_BINARIES` (see [`extras/nerdctl-json-logger`](../extras/nerdctl-json-logger/README.md))

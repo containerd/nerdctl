@@ -261,6 +261,11 @@ information in our [`containerd/project`](https://github.com/containerd/project)
 
 Run `make && sudo make install`.
 
+The default `make` target builds nerdctl and, from `extras/`, the external log
+driver binaries (`nerdctl-json-logger`), which are statically linked; that needs
+a Rust toolchain (`cargo`). To build nerdctl only, run `make binaries`, which
+does not require Rust.
+
 See the header of [`go.mod`](./go.mod) for the minimum supported version of Go.
 
 Using `go install github.com/containerd/nerdctl/v2/cmd/nerdctl` is possible, but unrecommended because it does not fill version strings printed in `nerdctl version`
