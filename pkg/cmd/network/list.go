@@ -122,7 +122,7 @@ func List(ctx context.Context, options types.NetworkListOptions) error {
 		}
 		if n.NerdctlID != nil {
 			p.ID = *n.NerdctlID
-			if len(p.ID) > 12 {
+			if !options.NoTrunc && len(p.ID) > 12 {
 				p.ID = p.ID[:12]
 			}
 		}

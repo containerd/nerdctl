@@ -1350,8 +1350,7 @@ Flags:
   - :whale: `--format='{{json .}}'`: JSON
   - :nerd_face: `--format=wide`: Alias of `--format=table`
   - :nerd_face: `--format=json`: Alias of `--format='{{json .}}'`
-
-Unimplemented `docker network ls` flags: `--no-trunc`
+- :whale: `--no-trunc`: Don't truncate output
 
 ### :whale: nerdctl network inspect
 

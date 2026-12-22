@@ -69,6 +69,8 @@ type NetworkListOptions struct {
 	Format string
 	// Filter matches network based on given conditions
 	Filters []string
+	// NoTrunc disables truncation of network IDs
+	NoTrunc bool
 }
 
 // NetworkPruneOptions specifies options for `nerdctl network prune`.
