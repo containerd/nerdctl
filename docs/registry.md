@@ -59,34 +59,38 @@ See https://github.com/containerd/nerdctl/issues/86 for the discussion about wor
   - [Logging in](#logging-in-1)
   - [Creating a repo](#creating-a-repo-1)
   - [Pushing an image](#pushing-an-image-1)
-- [Docker Hub](#docker-hub)
+- [Depot Registry](#depot-registry)
   - [Logging in](#logging-in-2)
   - [Creating a repo](#creating-a-repo-2)
   - [Pushing an image](#pushing-an-image-2)
-- [GitHub Container Registry (GHCR)](#github-container-registry-ghcr)
+- [Docker Hub](#docker-hub)
   - [Logging in](#logging-in-3)
   - [Creating a repo](#creating-a-repo-3)
   - [Pushing an image](#pushing-an-image-3)
-- [GitLab Container Registry](#gitlab-container-registry)
+- [GitHub Container Registry (GHCR)](#github-container-registry-ghcr)
   - [Logging in](#logging-in-4)
   - [Creating a repo](#creating-a-repo-4)
   - [Pushing an image](#pushing-an-image-4)
-- [Google Artifact Registry (pkg.dev)](#google-artifact-registry-pkgdev)
+- [GitLab Container Registry](#gitlab-container-registry)
   - [Logging in](#logging-in-5)
   - [Creating a repo](#creating-a-repo-5)
   - [Pushing an image](#pushing-an-image-5)
-- [Google Container Registry (GCR) [DEPRECATED]](#google-container-registry-gcr-deprecated)
+- [Google Artifact Registry (pkg.dev)](#google-artifact-registry-pkgdev)
   - [Logging in](#logging-in-6)
   - [Creating a repo](#creating-a-repo-6)
   - [Pushing an image](#pushing-an-image-6)
-- [JFrog Artifactory (Cloud/On-Prem)](#jfrog-artifactory-cloudon-prem)
+- [Google Container Registry (GCR) [DEPRECATED]](#google-container-registry-gcr-deprecated)
   - [Logging in](#logging-in-7)
   - [Creating a repo](#creating-a-repo-7)
   - [Pushing an image](#pushing-an-image-7)
-- [Quay.io](#quayio)
+- [JFrog Artifactory (Cloud/On-Prem)](#jfrog-artifactory-cloudon-prem)
   - [Logging in](#logging-in-8)
   - [Creating a repo](#creating-a-repo-8)
   - [Pushing an image](#pushing-an-image-8)
+- [Quay.io](#quayio)
+  - [Logging in](#logging-in-9)
+  - [Creating a repo](#creating-a-repo-9)
+  - [Pushing an image](#pushing-an-image-9)
 
 <!-- END doctoc generated TOC please keep comment here to allow auto update -->
 
@@ -177,6 +181,33 @@ $ nerdctl push <REGISTRY>.azurecr.io/hello-world
 ```
 
 The pushed image appears in [the Azure portal](https://portal.azure.com/).
+Private as default.
+
+## Depot Registry
+See also https://depot.dev/docs/registry/overview
+
+### Logging in
+```console
+$ nerdctl login -u x-token <ORG_ID>.registry.depot.dev
+Enter Password: ********[Enter]
+
+Login Succeeded
+```
+
+The username is always `x-token`. The password is a registry access token with the "Push" permission.
+See https://depot.dev/docs/registry/quickstart#create-a-registry-access-token to create one.
+
+### Creating a repo
+You do not need to create a repo explicitly.
+
+### Pushing an image
+
+```console
+$ nerdctl tag hello-world <ORG_ID>.registry.depot.dev/hello-world
+$ nerdctl push <ORG_ID>.registry.depot.dev/hello-world
+```
+
+The pushed image appears on the Registry page of the [Depot dashboard](https://depot.dev/orgs).
 Private as default.
 
 ## Docker Hub
