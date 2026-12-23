@@ -64,7 +64,7 @@ require (
 	github.com/fatih/color v1.19.0 //gomodjail:unconfined
 	github.com/fluent/fluent-logger-golang v1.10.2 //gomodjail:unconfined
 	github.com/fsnotify/fsnotify v1.10.1 //gomodjail:unconfined
-	github.com/go-viper/mapstructure/v2 v2.5.0
+	github.com/go-viper/mapstructure/v2 v2.6.0
 	github.com/ipfs/go-cid v0.6.2 //gomodjail:unconfined
 	github.com/klauspost/compress v1.21.0
 	github.com/mattn/go-isatty v0.0.24 //gomodjail:unconfined
