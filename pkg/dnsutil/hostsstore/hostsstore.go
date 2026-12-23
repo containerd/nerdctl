@@ -140,8 +140,93 @@ func (x *hostsStore) Acquire(meta Meta) (err error) {
 			return err
 		}
 
+		x.withdrawStaleClaims(&meta)
+
 		return x.updateAllHosts()
 	})
+}
+
+// withdrawStaleClaims removes the addresses of meta from the entries of all other containers.
+// IPAM just gave these addresses to meta, so any other claim is stale. This happens when `nerdctl stop` or
+// `nerdctl kill` gave the address back to IPAM, but the stopped container kept its entry.
+// See https://github.com/containerd/nerdctl/issues/5323
+//
+// The other entries stay, with their networks, so that their hosts files continue to get updates. A container
+// that uses `--network=container:<id>` shares the hosts file of <id>.
+//
+// Addresses are compared without the network: updateAllHosts publishes one name per address, and the network
+// key is the string that the user gave (a name or an ID).
+func (x *hostsStore) withdrawStaleClaims(meta *Meta) {
+	claimed := map[string]struct{}{}
+	for _, cniRes := range meta.Networks {
+		for _, ipCfg := range publishedIPs(cniRes) {
+			claimed[ipCfg.Address.IP.String()] = struct{}{}
+		}
+	}
+	if len(claimed) == 0 {
+		return
+	}
+
+	entries, err := x.safeStore.List()
+	if err != nil {
+		log.L.WithError(err).Warn("unable to list hosts store entries")
+		return
+	}
+
+	for _, entry := range entries {
+		if entry == meta.ID {
+			continue
+		}
+		content, err := x.safeStore.Get(entry, metaJSON)
+		if err != nil {
+			continue
+		}
+		other := &Meta{}
+		if err = json.Unmarshal(content, other); err != nil {
+			continue
+		}
+		changed := false
+		for _, cniRes := range other.Networks {
+			if cniRes == nil {
+				continue
+			}
+			kept := cniRes.IPs[:0]
+			for _, ipCfg := range cniRes.IPs {
+				if ip := ipCfg.Address.IP; ip != nil {
+					if _, ok := claimed[ip.String()]; ok {
+						changed = true
+						continue
+					}
+				}
+				kept = append(kept, ipCfg)
+			}
+			cniRes.IPs = kept
+		}
+		if !changed {
+			continue
+		}
+		log.L.Debugf("withdrawing stale address claim of %q (%s): the address is now used by %q", other.ID, other.Name, meta.ID)
+		if content, err = json.Marshal(other); err == nil {
+			err = x.safeStore.Set(content, entry, metaJSON)
+		}
+		if err != nil {
+			log.L.WithError(err).Warnf("unable to withdraw stale address claim of %q", other.ID)
+		}
+	}
+}
+
+// publishedIPs returns the addresses in res that updateAllHosts publishes.
+func publishedIPs(res *types100.Result) []*types100.IPConfig {
+	if res == nil {
+		return nil
+	}
+	var ips []*types100.IPConfig
+	for _, ipCfg := range res.IPs {
+		if ip := ipCfg.Address.IP; ip != nil && !ip.IsLoopback() && !ip.IsUnspecified() {
+			ips = append(ips, ipCfg)
+		}
+	}
+	return ips
 }
 
 // Release is triggered by Poststop hooks.
