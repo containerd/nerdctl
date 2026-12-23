@@ -35,6 +35,13 @@ import (
 	"github.com/containerd/nerdctl/v2/pkg/rootlessutil"
 )
 
+// ProbesScheduled reports whether nerdctl runs health probes in the background on this host.
+// The probes run from transient systemd timers, so without systemd, or rootless, or with
+// disable_hc_systemd set, nothing ever updates the health state.
+func ProbesScheduled(cfg *config.Config) bool {
+	return defaults.IsSystemdAvailable() && !cfg.DisableHCSystemd && !rootlessutil.IsRootless()
+}
+
 // CreateTimer sets up the transient systemd timer and service for healthchecks.
 func CreateTimer(ctx context.Context, container containerd.Container, cfg *config.Config, nerdctlCmd string, nerdctlArgs []string, label map[string]string) error {
 	hc := extractHealthcheck(ctx, container, label)
