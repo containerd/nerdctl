@@ -198,6 +198,9 @@ func initRootCmdFlags(rootCmd *cobra.Command, tomlPath string) (*pflag.FlagSet, 
 	helpers.HiddenPersistentStringArrayFlag(rootCmd, "global-dns", cfg.DNS, "Global DNS servers for containers")
 	helpers.HiddenPersistentStringArrayFlag(rootCmd, "global-dns-opts", cfg.DNSOpts, "Global DNS options for containers")
 	helpers.HiddenPersistentStringArrayFlag(rootCmd, "global-dns-search", cfg.DNSSearch, "Global DNS search domains for containers")
+	// Carries disable_hc_systemd from nerdctl.toml into GlobalCommandOptions.
+	rootCmd.PersistentFlags().Bool("disable-hc-systemd", cfg.DisableHCSystemd, "Do not use systemd timers for container healthchecks")
+	rootCmd.PersistentFlags().MarkHidden("disable-hc-systemd")
 	return aliasToBeInherited, nil
 }
 
