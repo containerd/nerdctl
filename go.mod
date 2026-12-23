@@ -7,6 +7,7 @@ go 1.26.11
 //gosocialcheck:trusted
 require (
 	github.com/containerd/accelerated-container-image v1.4.5 //gomodjail:unconfined
+	github.com/containerd/callscreen v0.1.0 //gomodjail:unconfined
 	github.com/containerd/cgroups/v3 v3.1.3 //gomodjail:unconfined
 	github.com/containerd/console v1.0.5 //gomodjail:unconfined
 	github.com/containerd/containerd/api v1.12.0 //gomodjail:unconfined
@@ -84,7 +85,6 @@ require (
 
 //gosocialcheck:trusted
 require (
-	github.com/containerd/callscreen v0.1.0 // indirect
 	github.com/containerd/errdefs/pkg v0.3.0 // indirect
 	//gomodjail:unconfined
 	github.com/containerd/go-runc v1.2.1 // indirect

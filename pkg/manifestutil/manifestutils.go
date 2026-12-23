@@ -123,6 +123,7 @@ func buildResolverOptions(globalOptions types.GlobalCommandOptions, insecure boo
 		dOpts = append(dOpts, dockerconfigresolver.WithSkipVerifyCerts(true))
 	}
 	dOpts = append(dOpts, dockerconfigresolver.WithHostsDirs(globalOptions.HostsDir))
+	dOpts = append(dOpts, dockerconfigresolver.WithUnsafeRedirect(globalOptions.UnsafeRedirect))
 
 	return dOpts
 }

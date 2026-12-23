@@ -36,6 +36,27 @@ See https://github.com/containerd/containerd/blob/main/docs/hosts.md for the syn
 Docker-style directories are also supported.
 The path is `~/.config/docker/certs.d` for rootless, `/etc/docker/certs.d` for rootful.
 
+## Unsafe redirects
+
+nerdctl does not follow a registry or an image to unrelated internal addresses:
+
+- A registry can only redirect to (or request a token from) public addresses and the addresses in the same class as its own.
+  e.g., a public registry cannot redirect to a private address such as `10.0.0.1`,
+  and a registry on `127.0.0.1` cannot use a token server on `192.168.0.1`.
+- A registry accessed via HTTPS cannot redirect to plain HTTP.
+
+If you face `callscreen: blocked` and you trust the registry and the image, try the `--unsafe-redirect` flag:
+
+e.g.,
+```console
+$ nerdctl --unsafe-redirect push 127.0.0.1:5000/foo
+```
+
+The flag can be also specified as `unsafe_redirect = true` in [`nerdctl.toml`](config.md).
+
+The flag does not affect the requests made by the containerd daemon, such as the ones for `nerdctl pull` with containerd v2.
+See the [containerd documentation](https://containerd.io/docs/main/destination-policy/#configuration) for configuring the daemon.
+
 ## Accessing 127.0.0.1 from rootless nerdctl
 
 Currently, rootless nerdctl cannot pull images from 127.0.0.1, because

@@ -58,9 +58,9 @@ func SignNotation(rawRef string, keyNameRef string) error {
 }
 
 // VerifyNotation verifies an image(`rawRef`) with the pre-configured notation trust policy
-// `hostsDirs` are used to resolve image `rawRef`
-func VerifyNotation(ctx context.Context, rawRef string, hostsDirs []string) (string, error) {
-	digest, err := imgutil.ResolveDigest(ctx, rawRef, false, hostsDirs)
+// `hostsDirs` and `unsafeRedirect` are used to resolve image `rawRef`
+func VerifyNotation(ctx context.Context, rawRef string, hostsDirs []string, unsafeRedirect bool) (string, error) {
+	digest, err := imgutil.ResolveDigest(ctx, rawRef, false, hostsDirs, unsafeRedirect)
 	if err != nil {
 		log.G(ctx).WithError(err).Errorf("unable to resolve digest for an image %s: %v", rawRef, err)
 		return rawRef, err

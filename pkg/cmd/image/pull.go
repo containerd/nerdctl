@@ -76,7 +76,7 @@ func EnsureImage(ctx context.Context, client *containerd.Client, rawRef string, 
 		return ensured, nil
 	}
 
-	ref, err := signutil.Verify(ctx, rawRef, options.GOptions.HostsDir, options.GOptions.Experimental, options.VerifyOptions)
+	ref, err := signutil.Verify(ctx, rawRef, options.GOptions.HostsDir, options.GOptions.UnsafeRedirect, options.GOptions.Experimental, options.VerifyOptions)
 	if err != nil {
 		return nil, err
 	}

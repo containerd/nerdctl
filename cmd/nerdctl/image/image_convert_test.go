@@ -74,6 +74,7 @@ func addRootFlagsForConvertOptionsTest(t *testing.T, cmd *cobra.Command) {
 	flags.String("data-root", t.TempDir(), "")
 	flags.String("cgroup-manager", "", "")
 	flags.Bool("insecure-registry", false, "")
+	flags.Bool("unsafe-redirect", false, "")
 	flags.StringSlice("hosts-dir", nil, "")
 	flags.Bool("experimental", false, "")
 	flags.String("host-gateway-ip", "", "")

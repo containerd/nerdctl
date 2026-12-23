@@ -151,6 +151,7 @@ func EnsureImage(ctx context.Context, client *containerd.Client, rawRef string, 
 		dOpts = append(dOpts, dockerconfigresolver.WithSkipVerifyCerts(true))
 	}
 	dOpts = append(dOpts, dockerconfigresolver.WithHostsDirs(options.GOptions.HostsDir))
+	dOpts = append(dOpts, dockerconfigresolver.WithUnsafeRedirect(options.GOptions.UnsafeRedirect))
 	resolver, err := dockerconfigresolver.New(ctx, parsedReference.Domain, dOpts...)
 	if err != nil {
 		return nil, err
@@ -180,7 +181,7 @@ func EnsureImage(ctx context.Context, client *containerd.Client, rawRef string, 
 }
 
 // ResolveDigest resolves `rawRef` and returns its descriptor digest.
-func ResolveDigest(ctx context.Context, rawRef string, insecure bool, hostsDirs []string) (string, error) {
+func ResolveDigest(ctx context.Context, rawRef string, insecure bool, hostsDirs []string, unsafeRedirect bool) (string, error) {
 	parsedReference, err := referenceutil.Parse(rawRef)
 	if err != nil {
 		return "", err
@@ -192,6 +193,7 @@ func ResolveDigest(ctx context.Context, rawRef string, insecure bool, hostsDirs 
 		dOpts = append(dOpts, dockerconfigresolver.WithSkipVerifyCerts(true))
 	}
 	dOpts = append(dOpts, dockerconfigresolver.WithHostsDirs(hostsDirs))
+	dOpts = append(dOpts, dockerconfigresolver.WithUnsafeRedirect(unsafeRedirect))
 	resolver, err := dockerconfigresolver.New(ctx, parsedReference.Domain, dOpts...)
 	if err != nil {
 		return "", err

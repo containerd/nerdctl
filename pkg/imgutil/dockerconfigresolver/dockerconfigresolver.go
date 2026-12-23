@@ -41,6 +41,7 @@ type opts struct {
 	skipVerifyCerts bool
 	hostsDirs       []string
 	authCreds       AuthCreds
+	unsafeRedirect  bool
 }
 
 // Opt for New
@@ -65,6 +66,14 @@ func WithHostsDirs(orig []string) Opt {
 	validDirs := validateDirectories(orig)
 	return func(o *opts) {
 		o.hostsDirs = validDirs
+	}
+}
+
+// WithUnsafeRedirect allows the registry to redirect to internal addresses and to plain HTTP.
+// Only effective for New.
+func WithUnsafeRedirect(b bool) Opt {
+	return func(o *opts) {
+		o.unsafeRedirect = b
 	}
 }
 
@@ -141,6 +150,25 @@ func NewHostOptions(ctx context.Context, refHostname string, optFuncs ...Opt) (*
 	return &ho, nil
 }
 
+// NewResolver instantiates a resolver that enforces the containerd destination policy.
+//
+// Use this instead of docker.NewResolver, which does not enforce the policy by default.
+//
+// If unsafeRedirect is set, the requests against the policy are logged but allowed.
+func NewResolver(ctx context.Context, ho *dockerconfig.HostOptions, tracker docker.StatusTracker, unsafeRedirect bool) (remotes.Resolver, error) {
+	descriptorURLClient, err := newDescriptorURLClient(unsafeRedirect)
+	if err != nil {
+		return nil, err
+	}
+	screened := *ho
+	screened.UpdateHostClient = newHostClientScreener(unsafeRedirect)
+	return docker.NewResolver(docker.ResolverOptions{
+		Tracker:             tracker,
+		Hosts:               dockerconfig.ConfigureHosts(ctx, screened),
+		DescriptorURLClient: descriptorURLClient,
+	}), nil
+}
+
 // New instantiates a resolver using $DOCKER_CONFIG/config.json .
 //
 // $DOCKER_CONFIG defaults to "~/.docker".
@@ -152,13 +180,11 @@ func New(ctx context.Context, refHostname string, optFuncs ...Opt) (remotes.Reso
 		return nil, err
 	}
 
-	resolverOpts := docker.ResolverOptions{
-		Tracker: PushTracker,
-		Hosts:   dockerconfig.ConfigureHosts(ctx, *ho),
+	var o opts
+	for _, of := range optFuncs {
+		of(&o)
 	}
-
-	resolver := docker.NewResolver(resolverOpts)
-	return resolver, nil
+	return NewResolver(ctx, ho, PushTracker, o.unsafeRedirect)
 }
 
 // AuthCreds is for docker.WithAuthCreds
