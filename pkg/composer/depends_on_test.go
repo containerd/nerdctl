@@ -112,3 +112,14 @@ func TestWaitContainerHealthy(t *testing.T) {
 		assert.ErrorIs(t, err, context.DeadlineExceeded)
 	})
 }
+
+func TestFilterByNameSkipsOneOffContainers(t *testing.T) {
+	replica := fakeContainer{lbs: map[string]string{labels.Name: "proj-init-1"}}
+	oneOff := fakeContainer{lbs: map[string]string{labels.Name: "proj-init-run-0123456789ab"}}
+
+	got, err := filterByName(context.Background(), []containerd.Container{oneOff, replica}, []string{"proj-init-1"})
+	assert.NilError(t, err)
+	assert.Equal(t, len(got), 1)
+	lbs, _ := got[0].Labels(context.Background())
+	assert.Equal(t, lbs[labels.Name], "proj-init-1")
+}

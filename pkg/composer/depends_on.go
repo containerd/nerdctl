@@ -19,6 +19,7 @@ package composer
 import (
 	"context"
 	"fmt"
+	"slices"
 	"sort"
 	"time"
 
@@ -41,8 +42,10 @@ var dependencyPollInterval = time.Second
 // a `service_healthy` or `service_completed_successfully` condition are
 // satisfied, like `docker compose up` does before it starts the service.
 // Dependencies with the default `service_started` condition need no waiting,
-// since the services are started in dependency order.
-func (c *Composer) waitForDependencies(ctx context.Context, ps *serviceparser.Service) error {
+// since the services are started in dependency order. planned maps a service
+// name to the names of the replica containers `compose up` manages for it, so
+// that one-off containers left by `compose run` are not waited on.
+func (c *Composer) waitForDependencies(ctx context.Context, ps *serviceparser.Service, planned map[string][]string) error {
 	names := make([]string, 0, len(ps.Unparsed.DependsOn))
 	for name := range ps.Unparsed.DependsOn {
 		names = append(names, name)
@@ -54,10 +57,10 @@ func (c *Composer) waitForDependencies(ctx context.Context, ps *serviceparser.Se
 		switch ps.Unparsed.DependsOn[name].Condition {
 		case types.ServiceConditionHealthy:
 			log.G(ctx).Infof("Waiting for service %s to be healthy", name)
-			err = c.waitServiceHealthy(ctx, name)
+			err = c.waitServiceHealthy(ctx, name, planned[name])
 		case types.ServiceConditionCompletedSuccessfully:
 			log.G(ctx).Infof("Waiting for service %s to complete successfully", name)
-			err = c.waitServiceCompleted(ctx, name)
+			err = c.waitServiceCompleted(ctx, name, planned[name])
 		}
 		if err != nil {
 			if !ps.Unparsed.DependsOn[name].Required {
@@ -70,12 +73,12 @@ func (c *Composer) waitForDependencies(ctx context.Context, ps *serviceparser.Se
 	return nil
 }
 
-func (c *Composer) waitServiceHealthy(ctx context.Context, service string) error {
+func (c *Composer) waitServiceHealthy(ctx context.Context, service string, planned []string) error {
 	if !healthcheck.ProbesScheduled(c.config) {
 		// Nothing would ever move the health state off "starting", so fail now instead of waiting forever.
 		return fmt.Errorf("service %s can't be waited on: health probes need systemd, and are not scheduled on this host (rootless, no systemd, or disable_hc_systemd)", service)
 	}
-	containers, err := c.Containers(ctx, service)
+	containers, err := c.plannedContainers(ctx, service, planned)
 	if err != nil {
 		return err
 	}
@@ -142,8 +145,8 @@ func healthcheckEnabled(label string) bool {
 	return len(hc.Test) > 0 && hc.Test[0] != healthcheck.CmdNone
 }
 
-func (c *Composer) waitServiceCompleted(ctx context.Context, service string) error {
-	containers, err := c.Containers(ctx, service)
+func (c *Composer) waitServiceCompleted(ctx context.Context, service string, planned []string) error {
+	containers, err := c.plannedContainers(ctx, service, planned)
 	if err != nil {
 		return err
 	}
@@ -176,4 +179,30 @@ func (c *Composer) waitServiceCompleted(ctx context.Context, service string) err
 		}
 	}
 	return nil
+}
+
+// plannedContainers returns the containers of a service whose name is one of
+// the planned replica names. `compose run` containers carry the same project
+// and service labels, so they would otherwise be waited on too. Without
+// planned names every container of the service is returned.
+func (c *Composer) plannedContainers(ctx context.Context, service string, planned []string) ([]containerd.Container, error) {
+	containers, err := c.Containers(ctx, service)
+	if err != nil || len(planned) == 0 {
+		return containers, err
+	}
+	return filterByName(ctx, containers, planned)
+}
+
+func filterByName(ctx context.Context, containers []containerd.Container, names []string) ([]containerd.Container, error) {
+	var res []containerd.Container
+	for _, container := range containers {
+		lbs, err := container.Labels(ctx)
+		if err != nil {
+			return nil, err
+		}
+		if slices.Contains(names, lbs[labels.Name]) {
+			res = append(res, container)
+		}
+	}
+	return res, nil
 }
