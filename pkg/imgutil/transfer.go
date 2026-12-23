@@ -134,6 +134,7 @@ func PullImageWithTransfer(ctx context.Context, client *containerd.Client, parse
 			dOpts = append(dOpts, dockerconfigresolver.WithSkipVerifyCerts(true))
 		}
 		dOpts = append(dOpts, dockerconfigresolver.WithHostsDirs(options.GOptions.HostsDir))
+		dOpts = append(dOpts, dockerconfigresolver.WithUnsafeRedirect(options.GOptions.UnsafeRedirect))
 		resolver, err := dockerconfigresolver.New(ctx, parsedReference.Domain, dOpts...)
 		if err != nil {
 			return nil, err

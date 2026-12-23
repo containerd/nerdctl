@@ -151,7 +151,7 @@ func New(client *containerd.Client, globalOptions types.GlobalCommandOptions, op
 		}
 
 		imageVerifyOptions := imageVerifyOptionsFromCompose(ps)
-		ref, err := signutil.Verify(ctx, imageName, globalOptions.HostsDir, globalOptions.Experimental, imageVerifyOptions)
+		ref, err := signutil.Verify(ctx, imageName, globalOptions.HostsDir, globalOptions.UnsafeRedirect, globalOptions.Experimental, imageVerifyOptions)
 		if err != nil {
 			return err
 		}

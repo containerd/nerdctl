@@ -37,6 +37,7 @@ type Config struct {
 	DataRoot         string   `toml:"data_root"`
 	CgroupManager    string   `toml:"cgroup_manager"`
 	InsecureRegistry bool     `toml:"insecure_registry"`
+	UnsafeRedirect   bool     `toml:"unsafe_redirect"`
 	HostsDir         []string `toml:"hosts_dir"`
 	Experimental     bool     `toml:"experimental"`
 	HostGatewayIP    string   `toml:"host_gateway_ip"`
@@ -66,6 +67,7 @@ func New() *Config {
 		DataRoot:         ncdefaults.DataRoot(),
 		CgroupManager:    ncdefaults.CgroupManager(),
 		InsecureRegistry: false,
+		UnsafeRedirect:   false,
 		SelinuxEnabled:   false,
 		HostsDir:         ncdefaults.HostsDirs(),
 		Experimental:     true,
