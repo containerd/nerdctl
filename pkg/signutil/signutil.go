@@ -53,14 +53,14 @@ func Sign(rawRef string, experimental bool, options types.ImageSignOptions) erro
 }
 
 // Verify verifies an image using a verifier and options provided in options.
-func Verify(ctx context.Context, rawRef string, hostsDirs []string, experimental bool, options types.ImageVerifyOptions) (ref string, err error) {
+func Verify(ctx context.Context, rawRef string, hostsDirs []string, unsafeRedirect bool, experimental bool, options types.ImageVerifyOptions) (ref string, err error) {
 	switch options.Provider {
 	case "cosign":
 		if !experimental {
 			return "", fmt.Errorf("cosign only work with enable experimental feature")
 		}
 
-		if ref, err = VerifyCosign(ctx, rawRef, options.CosignKey, hostsDirs, options.CosignCertificateIdentity, options.CosignCertificateIdentityRegexp, options.CosignCertificateOidcIssuer, options.CosignCertificateOidcIssuerRegexp); err != nil {
+		if ref, err = VerifyCosign(ctx, rawRef, options.CosignKey, hostsDirs, unsafeRedirect, options.CosignCertificateIdentity, options.CosignCertificateIdentityRegexp, options.CosignCertificateOidcIssuer, options.CosignCertificateOidcIssuerRegexp); err != nil {
 			return "", err
 		}
 	case "notation":
@@ -68,7 +68,7 @@ func Verify(ctx context.Context, rawRef string, hostsDirs []string, experimental
 			return "", fmt.Errorf("notation only work with enable experimental feature")
 		}
 
-		if ref, err = VerifyNotation(ctx, rawRef, hostsDirs); err != nil {
+		if ref, err = VerifyNotation(ctx, rawRef, hostsDirs, unsafeRedirect); err != nil {
 			return "", err
 		}
 	case "", "none":

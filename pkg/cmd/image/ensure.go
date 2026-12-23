@@ -89,6 +89,7 @@ func ensureOne(ctx context.Context, client *containerd.Client, rawRef string, ta
 			dOpts = append(dOpts, dockerconfigresolver.WithSkipVerifyCerts(true))
 		}
 		dOpts = append(dOpts, dockerconfigresolver.WithHostsDirs(options.HostsDir))
+		dOpts = append(dOpts, dockerconfigresolver.WithUnsafeRedirect(options.UnsafeRedirect))
 		resolver, err := dockerconfigresolver.New(ctx, parsedReference.Domain, dOpts...)
 		if err != nil {
 			return err
