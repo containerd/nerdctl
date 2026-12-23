@@ -20,6 +20,7 @@ import (
 	"errors"
 	"fmt"
 	"path/filepath"
+	"slices"
 	"strings"
 
 	"github.com/compose-spec/compose-go/v2/types"
@@ -31,6 +32,42 @@ import (
 	"github.com/containerd/nerdctl/v2/pkg/identifiers"
 	"github.com/containerd/nerdctl/v2/pkg/reflectutil"
 )
+
+// BuildContextServices returns the sorted names of the services that the
+// additional contexts of svc refer to with the "service:<name>" syntax.
+// Those services have to be built before svc.
+func BuildContextServices(svc *types.ServiceConfig) []string {
+	if svc.Build == nil {
+		return nil
+	}
+	var names []string
+	for _, v := range svc.Build.AdditionalContexts {
+		if name, ok := strings.CutPrefix(v, types.ServicePrefix); ok {
+			names = append(names, name)
+		}
+	}
+	slices.Sort(names)
+	return slices.Compact(names)
+}
+
+// buildContextServiceImage returns the image that is built for the service
+// referred to by a "service:<name>" additional context.
+func buildContextServiceImage(project *types.Project, name string) (string, error) {
+	if _, ok := project.DisabledServices[name]; ok {
+		return "", fmt.Errorf("service %q is disabled by its profiles: %w", name, errdefs.ErrInvalidArgument)
+	}
+	svc, ok := project.Services[name]
+	if !ok {
+		return "", fmt.Errorf("unknown service %q: %w", name, errdefs.ErrNotFound)
+	}
+	if svc.Build == nil {
+		return "", fmt.Errorf("service %q has no build section: %w", name, errdefs.ErrInvalidArgument)
+	}
+	if svc.Image != "" {
+		return svc.Image, nil
+	}
+	return DefaultImageName(project.Name, name), nil
+}
 
 func parseBuildConfig(c *types.BuildConfig, project *types.Project, imageName string) (*Build, error) {
 	if unknown := reflectutil.UnknownNonEmptyFields(c,
@@ -77,6 +114,13 @@ func parseBuildConfig(c *types.BuildConfig, project *types.Project, imageName st
 	}
 
 	for k, v := range c.AdditionalContexts {
+		if name, ok := strings.CutPrefix(v, types.ServicePrefix); ok {
+			image, err := buildContextServiceImage(project, name)
+			if err != nil {
+				return nil, fmt.Errorf("build: additional context %q: %w", k, err)
+			}
+			v = "docker-image://" + image
+		}
 		b.BuildArgs = append(b.BuildArgs, "--build-context="+k+"="+v)
 	}
 
