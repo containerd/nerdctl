@@ -753,8 +753,11 @@ Usage: `nerdctl container prune [OPTIONS]`
 Flags:
 
 - :whale: `-f, --force`: Do not prompt for confirmation.
-
-Unimplemented `docker container prune` flags: `--filter`
+- :whale: `--filter`: Only remove the stopped containers that match the given conditions
+  - :whale: `--filter=until=<timestamp>`: Containers created before the given timestamp. Can be a date formatted timestamp, a Unix timestamp, or a Go duration string (e.g. `10m`, `1h30m`) relative to the current time
+  - :whale: `--filter=label=<key>[=<value>]`: Containers with the given label
+  - :whale: `--filter=label!=<key>[=<value>]`: Containers without the given label
+  - Note: a label without a value (e.g. `--label keep`) is not saved, so filters cannot match it. Give it a value instead, e.g. `--label keep=true`.
 
 ### :whale: nerdctl diff
 
