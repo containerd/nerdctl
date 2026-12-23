@@ -125,6 +125,10 @@ func ProcessRootCmdFlags(cmd *cobra.Command) (types.GlobalCommandOptions, error)
 	if err != nil {
 		return types.GlobalCommandOptions{}, err
 	}
+	unsafeRedirect, err := cmd.Flags().GetBool("unsafe-redirect")
+	if err != nil {
+		return types.GlobalCommandOptions{}, err
+	}
 	hostsDir, err := cmd.Flags().GetStringSlice("hosts-dir")
 	if err != nil {
 		return types.GlobalCommandOptions{}, err
@@ -184,6 +188,7 @@ func ProcessRootCmdFlags(cmd *cobra.Command) (types.GlobalCommandOptions, error)
 		DataRoot:         dataRoot,
 		CgroupManager:    cgroupManager,
 		InsecureRegistry: insecureRegistry,
+		UnsafeRedirect:   unsafeRedirect,
 		HostsDir:         hostsDir,
 		Experimental:     experimental,
 		HostGatewayIP:    hostGatewayIP,

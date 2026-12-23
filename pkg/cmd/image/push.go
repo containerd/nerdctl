@@ -37,7 +37,6 @@ import (
 	"github.com/containerd/containerd/v2/core/images/converter"
 	"github.com/containerd/containerd/v2/core/remotes"
 	"github.com/containerd/containerd/v2/core/remotes/docker"
-	dockerconfig "github.com/containerd/containerd/v2/core/remotes/docker/config"
 	"github.com/containerd/containerd/v2/pkg/reference"
 	"github.com/containerd/log"
 	"github.com/containerd/platforms"
@@ -334,12 +333,10 @@ func pushImageWithLocal(ctx context.Context, client *containerd.Client, parsedRe
 		return err
 	}
 
-	resolverOpts := docker.ResolverOptions{
-		Tracker: pushTracker,
-		Hosts:   dockerconfig.ConfigureHosts(ctx, *ho),
+	resolver, err := dockerconfigresolver.NewResolver(ctx, ho, pushTracker, options.GOptions.UnsafeRedirect)
+	if err != nil {
+		return err
 	}
-
-	resolver := docker.NewResolver(resolverOpts)
 	if err = pushFunc(resolver); err != nil {
 		// In some circumstance (e.g. people just use 80 port to support pure http), the error will contain message like "dial tcp <port>: connection refused"
 		if !errors.Is(err, http.ErrSchemeMismatch) && !errutil.IsErrConnectionRefused(err) {
@@ -356,8 +353,11 @@ func pushImageWithLocal(ctx context.Context, client *containerd.Client, parsedRe
 			if err != nil {
 				return err
 			}
-			resolverOpts.Hosts = dockerconfig.ConfigureHosts(ctx, *ho)
-			return pushFunc(docker.NewResolver(resolverOpts))
+			resolver, err = dockerconfigresolver.NewResolver(ctx, ho, pushTracker, options.GOptions.UnsafeRedirect)
+			if err != nil {
+				return err
+			}
+			return pushFunc(resolver)
 		}
 		log.G(ctx).WithError(err).Errorf("server %q does not seem to support HTTPS", refDomain)
 		log.G(ctx).Info("Hint: you may want to try --insecure-registry to allow plain HTTP (if you are in a trusted network)")
