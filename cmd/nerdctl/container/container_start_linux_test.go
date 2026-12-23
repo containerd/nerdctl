@@ -131,3 +131,32 @@ func TestStartWithCheckpoint(t *testing.T) {
 
 	testCase.Run(t)
 }
+
+// TestStartAttachHonorsBrokerOptOutFromCreate covers a terminal container
+// created with the attach broker switched off and started without the flag.
+// Its logging process goes by the log config written at creation and never
+// binds the attach socket, so `start -a` has to take the legacy path as well,
+// rather than wait for a socket that never appears and fail.
+func TestStartAttachHonorsBrokerOptOutFromCreate(t *testing.T) {
+	testCase := nerdtest.Setup()
+	testCase.Require = require.Not(nerdtest.Docker)
+
+	testCase.Cleanup = func(data test.Data, helpers test.Helpers) {
+		helpers.Anyhow("rm", "-f", data.Identifier())
+	}
+
+	testCase.Setup = func(data test.Data, helpers test.Helpers) {
+		helpers.Ensure("--disable-attach-broker", "create", "-t", "--name", data.Identifier(),
+			testutil.CommonImage, "echo", "optoutmarker")
+	}
+
+	testCase.Command = func(data test.Data, helpers test.Helpers) test.TestableCommand {
+		cmd := helpers.Command("start", "-a", data.Identifier())
+		cmd.WithPseudoTTY()
+		return cmd
+	}
+
+	testCase.Expected = test.Expects(0, nil, expect.Contains("optoutmarker"))
+
+	testCase.Run(t)
+}

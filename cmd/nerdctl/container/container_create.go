@@ -72,12 +72,20 @@ func createOptions(cmd *cobra.Command) (types.ContainerCreateOptions, error) {
 	opt.NerdctlCmd, opt.NerdctlArgs = helpers.GlobalFlags(cmd)
 
 	// #region for basic flags
-	// The command `container start` doesn't support the flag `--interactive`. Set the default value of `opt.Interactive` false.
-	opt.Interactive = false
 	opt.TTY, err = cmd.Flags().GetBool("tty")
 	if err != nil {
 		return opt, err
 	}
+	// -i is kept only together with -t. A terminal container created with -i
+	// keeps a stdin for attach sessions however it is started later (see
+	// containerutil.Start). Without -t, nerdctl, being daemonless, has nothing
+	// to keep stdin open between commands, so there -i is ignored, as before;
+	// `start -i` attaches stdin either way. `run` reads the flag on its own.
+	opt.Interactive, err = cmd.Flags().GetBool("interactive")
+	if err != nil {
+		return opt, err
+	}
+	opt.Interactive = opt.Interactive && opt.TTY
 	// The nerdctl create command similar to nerdctl run -d except the container is never started.
 	// So we keep the default value of `opt.Detach` true.
 	opt.Detach = true
