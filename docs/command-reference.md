@@ -201,6 +201,8 @@ Network flags:
   - :nerd_face: `ns:<path>`: run inside an existing network namespace
   - :nerd_face: Unlike Docker, this flag can be specified multiple times (`--net foo --net bar`)
 - :whale: `-p, --publish`: Publish a container's port(s) to the host
+- :whale: `-P, --publish-all`: Publish all exposed ports to random ports on the host
+- :whale: `--expose`: Expose a port or a range of ports
 - :whale: `--dns`: Set custom DNS servers
 - :whale: `--dns-search`: Set custom DNS search domains
 - :whale: `--dns-opt, --dns-option`: Set DNS options
