@@ -18,6 +18,7 @@ package container
 
 import (
 	"context"
+	"strings"
 	"testing"
 
 	"github.com/opencontainers/runtime-spec/specs-go"
@@ -276,4 +277,60 @@ func TestGenerateCgroupOptsThreadsDeviceRules(t *testing.T) {
 	assert.Equal(t, int64(189), *rules[0].Major)
 	assert.Assert(t, rules[0].Minor == nil, "a wildcard minor must stay unset")
 	assert.Equal(t, "rmw", rules[0].Access)
+}
+
+// Docker rejects a memory limit or memory reservation below 6MB
+// (linuxMinMemory in moby's daemon/daemon_unix.go). nerdctl aims at Docker CLI
+// compatibility, so generateCgroupOpts must reject the same values instead of
+// silently setting a limit a container cannot start under.
+func TestGenerateCgroupOptsMemoryMinimum(t *testing.T) {
+	t.Parallel()
+
+	const minErr = "minimum memory limit allowed is 6MB"
+	const resErr = "minimum memory reservation allowed is 6MB"
+
+	testCases := []struct {
+		name        string
+		memory      string
+		reservation string
+		wantErr     string
+	}{
+		{name: "memory below minimum", memory: "1000", wantErr: minErr},
+		{name: "memory one byte below minimum", memory: "6291455", wantErr: minErr},
+		{name: "memory at minimum", memory: "6291456"},
+		{name: "memory above minimum", memory: "64m"},
+		{name: "memory zero stays unset", memory: "0"},
+		{name: "memory unset"},
+		{name: "reservation below minimum", reservation: "1m", wantErr: resErr},
+		{name: "reservation one byte below minimum", reservation: "6291455", wantErr: resErr},
+		{name: "reservation at minimum", reservation: "6291456"},
+		{name: "reservation below minimum with valid memory", memory: "64m", reservation: "1m", wantErr: resErr},
+	}
+
+	for _, tc := range testCases {
+		t.Run(tc.name, func(t *testing.T) {
+			opts, err := generateCgroupOpts("test-id", types.ContainerCreateOptions{
+				GOptions:                 types.GlobalCommandOptions{CgroupManager: "systemd"},
+				Cgroupns:                 "private",
+				Memory:                   tc.memory,
+				MemoryReservation:        tc.reservation,
+				MemoryReservationChanged: tc.reservation != "",
+				MemorySwappiness64:       -1,
+				PidsLimit:                -1,
+			}, &internalLabels{})
+			if tc.wantErr != "" {
+				assert.ErrorContains(t, err, tc.wantErr)
+				return
+			}
+			// An accepted value must not be rejected by the minimum checks. Any
+			// unrelated error from the rest of the host is tolerated so the test
+			// stays about the boundary, not the environment.
+			if err != nil {
+				assert.Assert(t, !strings.Contains(err.Error(), "minimum memory"),
+					"unexpected minimum-memory rejection: %v", err)
+				return
+			}
+			assert.Assert(t, len(opts) > 0)
+		})
+	}
 }
