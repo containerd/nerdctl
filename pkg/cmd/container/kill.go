@@ -61,10 +61,13 @@ func Kill(ctx context.Context, client *containerd.Client, reqs []string, options
 			if found.MatchCount > 1 {
 				return fmt.Errorf("multiple IDs found with provided prefix: %s", found.Req)
 			}
-			if err := cleanupNetwork(ctx, found.Container, options.GOptions); err != nil {
-				return fmt.Errorf("unable to cleanup network for container: %s, %q", found.Req, err)
+			cleanupNet := func(ctx context.Context, c containerd.Container) error {
+				if err := cleanupNetwork(ctx, c, options.GOptions); err != nil {
+					return fmt.Errorf("unable to cleanup network for container: %s, %q", found.Req, err)
+				}
+				return nil
 			}
-			if err := killContainer(ctx, found.Container, parsedSignal); err != nil {
+			if err := killContainer(ctx, found.Container, parsedSignal, cleanupNet); err != nil {
 				if errdefs.IsNotFound(err) {
 					fmt.Fprintf(options.Stderr, "No such container: %s\n", found.Req)
 					os.Exit(1)
@@ -79,15 +82,27 @@ func Kill(ctx context.Context, client *containerd.Client, reqs []string, options
 	return walker.WalkAll(ctx, reqs, true)
 }
 
-func killContainer(ctx context.Context, container containerd.Container, signal syscall.Signal) (err error) {
+func isStopSignal(containerLabels map[string]string, sig syscall.Signal) (bool, error) {
+	if sig == syscall.SIGKILL {
+		return true, nil
+	}
+	stopSignal := containerLabels[containerd.StopSignalLabel]
+	if stopSignal == "" {
+		return sig == syscall.SIGTERM, nil
+	}
+	containerStopSignal, err := signal.ParseSignal(stopSignal)
+	if err != nil {
+		return false, err
+	}
+	return containerStopSignal == sig, nil
+}
+
+func killContainer(ctx context.Context, container containerd.Container, sig syscall.Signal, cleanupNet func(context.Context, containerd.Container) error) (err error) {
 	defer func() {
 		if err != nil {
 			containerutil.UpdateErrorLabel(ctx, container, err)
 		}
 	}()
-	if err := containerutil.UpdateExplicitlyStoppedLabel(ctx, container, true); err != nil {
-		return err
-	}
 	task, err := container.Task(ctx, cio.Load)
 	if err != nil {
 		return err
@@ -108,19 +123,42 @@ func killContainer(ctx context.Context, container containerd.Container, signal s
 	default:
 	}
 
-	if err := task.Kill(ctx, signal); err != nil {
+	containerLabels, err := container.Labels(ctx)
+	if err != nil {
 		return err
 	}
 
-	// Clean up healthcheck systemd units
-	if err := healthcheck.RemoveTransientHealthCheckFiles(ctx, container); err != nil {
-		log.G(ctx).Warnf("failed to clean up healthcheck units for container %s: %s", container.ID(), err)
+	stopSignalMatched, err := isStopSignal(containerLabels, sig)
+	if err != nil {
+		return err
 	}
 
-	// signal will be sent once resume is finished
-	if paused {
-		if err := task.Resume(ctx); err != nil {
-			log.G(ctx).Warnf("cannot unpause container %s: %s", container.ID(), err)
+	if stopSignalMatched {
+		if cleanupNet != nil {
+			if err := cleanupNet(ctx, container); err != nil {
+				return err
+			}
+		}
+		if err := containerutil.UpdateExplicitlyStoppedLabel(ctx, container, true); err != nil {
+			return err
+		}
+	}
+
+	if err := task.Kill(ctx, sig); err != nil {
+		return err
+	}
+
+	if stopSignalMatched {
+		// Clean up healthcheck systemd units
+		if err := healthcheck.RemoveTransientHealthCheckFiles(ctx, container); err != nil {
+			log.G(ctx).Warnf("failed to clean up healthcheck units for container %s: %s", container.ID(), err)
+		}
+
+		// signal will be sent once resume is finished
+		if paused {
+			if err := task.Resume(ctx); err != nil {
+				log.G(ctx).Warnf("cannot unpause container %s: %s", container.ID(), err)
+			}
 		}
 	}
 	return nil
