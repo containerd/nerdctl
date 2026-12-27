@@ -677,8 +677,8 @@ Usage: `nerdctl update [OPTIONS] CONTAINER [CONTAINER...]`
 - :whale: `--cpu-shares`: CPU shares (relative weight)
 - :whale: `--cpuset-cpus`: CPUs in which to allow execution (0-3, 0,1)
 - :whale: `--cpuset-mems`: Memory nodes (MEMs) in which to allow execution (0-3, 0,1). Only effective on NUMA systems
-- :whale: `--memory`: Memory limit. The minimum value is 6m (6MB).
-- :whale: `--memory-reservation`: Memory soft limit. The minimum value is 6m (6MB).
+- :whale: `--memory`: Memory limit
+- :whale: `--memory-reservation`: Memory soft limit
 - :whale: `--memory-swap`: Swap limit equal to memory plus swap: '-1' to enable unlimited swap
 - :whale: `--kernel-memory`: Kernel memory limit (deprecated)
 - :whale: `--pids-limit`: Tune container pids limit
