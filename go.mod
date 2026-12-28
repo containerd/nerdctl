@@ -1,7 +1,7 @@
 //gomodjail:confined
 module github.com/containerd/nerdctl/v2
 
-go 1.26.11
+go 1.26.12
 
 // containerd, Docker/Moby, OCI, and golang.org/x packages are trusted
 //gosocialcheck:trusted
@@ -19,7 +19,7 @@ require (
 	github.com/containerd/imgcrypt/v2 v2.0.3 //gomodjail:unconfined
 	github.com/containerd/log v0.2.0 //gomodjail:unconfined
 	github.com/containerd/nerdctl/mod/tigron v0.0.0 //gomodjail:unconfined
-	github.com/containerd/nydus-snapshotter v0.16.1 //gomodjail:unconfined
+	github.com/containerd/nydus-snapshotter v0.16.2 //gomodjail:unconfined
 	github.com/containerd/platforms v1.0.0-rc.5 //gomodjail:unconfined
 	github.com/containerd/stargz-snapshotter v0.19.1 //gomodjail:unconfined
 	github.com/containerd/stargz-snapshotter/estargz v0.19.1 //gomodjail:unconfined
