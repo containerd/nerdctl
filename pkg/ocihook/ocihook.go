@@ -64,8 +64,8 @@ const (
 	NetworkNamespace = labels.Prefix + "network-namespace"
 )
 
-func Run(stdin io.Reader, stderr io.Writer, event, dataStore, cniPath, cniNetconfPath, bridgeIP string) error {
-	if stdin == nil || event == "" || dataStore == "" || cniPath == "" || cniNetconfPath == "" {
+func Run(stdin io.Reader, stderr io.Writer, event, cniPath, cniNetconfPath, bridgeIP string) error {
+	if stdin == nil || event == "" || cniPath == "" || cniNetconfPath == "" {
 		return errors.New("got insufficient args")
 	}
 
@@ -75,8 +75,9 @@ func Run(stdin io.Reader, stderr io.Writer, event, dataStore, cniPath, cniNetcon
 	}
 
 	containerStateDir := state.Annotations[labels.StateDir]
-	if containerStateDir == "" {
-		return errors.New("state dir must be set")
+	dataStore, err := dataStoreFromState(&state)
+	if err != nil {
+		return err
 	}
 	if err := os.MkdirAll(containerStateDir, 0700); err != nil {
 		return fmt.Errorf("failed to create %q: %w", containerStateDir, err)
@@ -131,6 +132,21 @@ func Run(stdin io.Reader, stderr io.Writer, event, dataStore, cniPath, cniNetcon
 	default:
 		return fmt.Errorf("unexpected event %q", event)
 	}
+}
+
+func dataStoreFromState(state *specs.State) (string, error) {
+	dir := state.Annotations[labels.StateDir]
+	if dir == "" {
+		return "", errors.New("state dir must be set")
+	}
+	nsDir := filepath.Dir(dir)
+	containersDir := filepath.Dir(nsDir)
+	if dir != filepath.Clean(dir) || filepath.Base(dir) != state.ID ||
+		filepath.Base(nsDir) != state.Annotations[labels.Namespace] ||
+		filepath.Base(containersDir) != "containers" {
+		return "", fmt.Errorf("invalid state dir %q for container %q in namespace %q", dir, state.ID, state.Annotations[labels.Namespace])
+	}
+	return filepath.Dir(containersDir), nil
 }
 
 func newHandlerOpts(state *specs.State, dataStore, cniPath, cniNetconfPath, bridgeIP string) (*handlerOpts, error) {
