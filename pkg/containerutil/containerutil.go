@@ -305,7 +305,10 @@ func Start(ctx context.Context, container containerd.Container, isAttach bool, i
 
 	// If container has health checks configured, create and start systemd timer/service files.
 	if hcStr, ok := lab[labels.HealthCheck]; ok && hcStr != "" {
-		// If container has health checks configured, create and start systemd timer/service files.
+		// A new task starts out as starting, whatever state the previous one ended with.
+		if err := healthcheck.ResetHealthState(ctx, container); err != nil {
+			return err
+		}
 		if err := healthcheck.CreateTimer(ctx, container, cfg, nerdctlCmd, nerdctlArgs, lab); err != nil {
 			return fmt.Errorf("failed to create healthcheck timer: %w", err)
 		}

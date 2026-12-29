@@ -24,6 +24,11 @@ import (
 	"github.com/containerd/nerdctl/v2/pkg/config"
 )
 
+// ProbesScheduled reports whether nerdctl runs health probes in the background on this host.
+func ProbesScheduled(cfg *config.Config) bool {
+	return false
+}
+
 // CreateTimer sets up the transient systemd timer and service for healthchecks.
 func CreateTimer(ctx context.Context, container containerd.Container, cfg *config.Config, nerdctlCmd string, nerdctlArgs []string, label map[string]string) error {
 	return nil

@@ -170,6 +170,10 @@ func ProcessRootCmdFlags(cmd *cobra.Command) (types.GlobalCommandOptions, error)
 	if err != nil {
 		return types.GlobalCommandOptions{}, err
 	}
+	disableHCSystemd, err := cmd.Flags().GetBool("disable-hc-systemd")
+	if err != nil {
+		return types.GlobalCommandOptions{}, err
+	}
 	// Point to dataRoot for filesystem-helpers implementing rollback / backups.
 	err = fs.InitFS(dataRoot)
 	if err != nil {
@@ -199,6 +203,7 @@ func ProcessRootCmdFlags(cmd *cobra.Command) (types.GlobalCommandOptions, error)
 		DNSOpts:          dnsOpts,
 		DNSSearch:        dnsSearch,
 		SelinuxEnabled:   selinuxEnabled,
+		DisableHCSystemd: disableHCSystemd,
 	}, nil
 }
 

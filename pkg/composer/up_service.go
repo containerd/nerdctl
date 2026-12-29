@@ -54,8 +54,19 @@ func (c *Composer) upServices(ctx context.Context, parsedServices []*servicepars
 		services     = []string{}
 		containersMu sync.Mutex
 	)
+	planned := make(map[string][]string, len(parsedServices))
+	for _, ps := range parsedServices {
+		for _, container := range ps.Containers {
+			planned[ps.Unparsed.Name] = append(planned[ps.Unparsed.Name], container.Name)
+		}
+	}
 	for _, ps := range parsedServices {
 		ps := ps
+		if !uo.NoDeps {
+			if err := c.waitForDependencies(ctx, ps, planned); err != nil {
+				return err
+			}
+		}
 		var runEG errgroup.Group
 		services = append(services, ps.Unparsed.Name)
 		for _, container := range ps.Containers {
