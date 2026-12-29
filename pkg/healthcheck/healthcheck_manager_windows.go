@@ -40,7 +40,7 @@ func StartTimer(ctx context.Context, container containerd.Container, cfg *config
 }
 
 // RemoveTransientHealthCheckFiles stops and cleans up the transient timer and service.
-func RemoveTransientHealthCheckFiles(ctx context.Context, container containerd.Container) error {
+func RemoveTransientHealthCheckFiles(ctx context.Context, container containerd.Container, cfg *config.Config) error {
 	return nil
 }
 

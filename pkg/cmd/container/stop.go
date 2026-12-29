@@ -24,6 +24,7 @@ import (
 	"github.com/containerd/errdefs"
 
 	"github.com/containerd/nerdctl/v2/pkg/api/types"
+	"github.com/containerd/nerdctl/v2/pkg/config"
 	"github.com/containerd/nerdctl/v2/pkg/containerutil"
 	"github.com/containerd/nerdctl/v2/pkg/healthcheck"
 	"github.com/containerd/nerdctl/v2/pkg/idutil/containerwalker"
@@ -41,7 +42,7 @@ func Stop(ctx context.Context, client *containerd.Client, reqs []string, opt typ
 			if err := cleanupNetwork(ctx, found.Container, opt.GOptions); err != nil {
 				return fmt.Errorf("unable to cleanup network for container: %s", found.Req)
 			}
-			if err := healthcheck.RemoveTransientHealthCheckFiles(ctx, found.Container); err != nil {
+			if err := healthcheck.RemoveTransientHealthCheckFiles(ctx, found.Container, (*config.Config)(&opt.GOptions)); err != nil {
 				return fmt.Errorf("unable to cleanup healthcheck timer for container: %s: %w", found.Req, err)
 			}
 			if err := containerutil.Stop(ctx, found.Container, opt.Timeout, opt.Signal); err != nil {
