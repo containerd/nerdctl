@@ -69,6 +69,7 @@ func Command() *cobra.Command {
 		waitCommand(),
 		scaleCommand(),
 		eventsCommand(),
+		attachCommand(),
 	)
 
 	return cmd
