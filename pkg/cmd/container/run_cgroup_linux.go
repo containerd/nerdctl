@@ -44,6 +44,12 @@ type customMemoryOptions struct {
 	disableOOMKiller  *bool
 }
 
+// linuxMinMemory is the minimum memory limit and memory reservation that a
+// container may set, matching the value Docker enforces (see linuxMinMemory in
+// moby's daemon/daemon_unix.go). A smaller limit leaves too little memory for a
+// container to start.
+const linuxMinMemory = 6 * 1024 * 1024
+
 func generateCgroupOpts(id string, options types.ContainerCreateOptions, internalLabels *internalLabels) ([]oci.SpecOpts, error) {
 	if options.KernelMemory != "" {
 		log.L.Warnf("The --kernel-memory flag is no longer supported. This flag is a noop.")
@@ -140,6 +146,9 @@ func generateCgroupOpts(id string, options types.ContainerCreateOptions, interna
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse memory bytes %q: %w", options.Memory, err)
 		}
+		if mem64 > 0 && mem64 < linuxMinMemory {
+			return nil, errors.New("minimum memory limit allowed is 6MB")
+		}
 		opts = append(opts, oci.WithMemoryLimit(uint64(mem64)))
 	}
 
@@ -148,6 +157,9 @@ func generateCgroupOpts(id string, options types.ContainerCreateOptions, interna
 		memReserve64, err = units.RAMInBytes(options.MemoryReservation)
 		if err != nil {
 			return nil, fmt.Errorf("failed to parse memory bytes %q: %w", options.MemoryReservation, err)
+		}
+		if memReserve64 > 0 && memReserve64 < linuxMinMemory {
+			return nil, errors.New("minimum memory reservation allowed is 6MB")
 		}
 	}
 	var memSwap64 int64

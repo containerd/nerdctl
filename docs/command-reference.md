@@ -224,8 +224,8 @@ Resource flags:
 - :whale: `--cpuset-mems`: Memory nodes (MEMs) in which to allow execution (0-3, 0,1). Only effective on NUMA systems
 - :whale: `--cpu-rt-period`: Limit CPU real-time period in microseconds. Only supported with cgroup v1.
 - :whale: `--cpu-rt-runtime`: Limit CPU real-time runtime in microseconds. Only supported with cgroup v1.
-- :whale: `--memory`: Memory limit
-- :whale: `--memory-reservation`: Memory soft limit
+- :whale: `--memory`: Memory limit. The minimum value is 6m (6MB).
+- :whale: `--memory-reservation`: Memory soft limit. The minimum value is 6m (6MB).
 - :whale: `--memory-swap`: Swap limit equal to memory plus swap: '-1' to enable unlimited swap
 - :whale: `--memory-swappiness`: Tune container memory swappiness (0 to 100) (default -1)
 - :whale: `--kernel-memory`: Kernel memory limit (deprecated)
