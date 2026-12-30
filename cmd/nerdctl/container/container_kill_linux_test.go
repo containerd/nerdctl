@@ -18,6 +18,7 @@ package container
 
 import (
 	"fmt"
+	"net/http"
 	"strconv"
 	"strings"
 	"testing"
@@ -32,6 +33,7 @@ import (
 	"github.com/containerd/nerdctl/v2/pkg/testutil"
 	iptablesutil "github.com/containerd/nerdctl/v2/pkg/testutil/iptables"
 	"github.com/containerd/nerdctl/v2/pkg/testutil/nerdtest"
+	"github.com/containerd/nerdctl/v2/pkg/testutil/nettestutil"
 	"github.com/containerd/nerdctl/v2/pkg/testutil/portlock"
 )
 
@@ -138,6 +140,55 @@ func TestKillCleanupForwards(t *testing.T) {
 				}
 			},
 		},
+	}
+
+	testCase.Run(t)
+}
+
+// TestKillNonStopSignalKeepsNetwork checks that a signal which does not stop the
+// container leaves the port forwards in place.
+func TestKillNonStopSignalKeepsNetwork(t *testing.T) {
+	testCase := nerdtest.Setup()
+
+	testCase.Setup = func(data test.Data, helpers test.Helpers) {
+		port, err := portlock.Acquire(0)
+		assert.NilError(helpers.T(), err)
+		data.Labels().Set("hostPort", strconv.Itoa(port))
+
+		helpers.Ensure("run", "-d",
+			"--name", data.Identifier(),
+			"-p", fmt.Sprintf("127.0.0.1:%d:80", port),
+			testutil.NginxAlpineImage)
+		nerdtest.EnsureContainerStarted(helpers, data.Identifier())
+		helpers.Ensure("kill", "-s", "SIGHUP", data.Identifier())
+	}
+
+	testCase.Cleanup = func(data test.Data, helpers test.Helpers) {
+		helpers.Anyhow("rm", "-f", data.Identifier())
+		if portStr := data.Labels().Get("hostPort"); portStr != "" {
+			port, err := strconv.Atoi(portStr)
+			if err == nil {
+				_ = portlock.Release(port)
+			}
+		}
+	}
+
+	testCase.Command = func(data test.Data, helpers test.Helpers) test.TestableCommand {
+		return helpers.Command("inspect", "-f", "{{.State.Status}}", data.Identifier())
+	}
+
+	testCase.Expected = func(data test.Data, helpers test.Helpers) *test.Expected {
+		return &test.Expected{
+			Output: func(stdout string, t tig.T) {
+				assert.Equal(t, strings.TrimSpace(stdout), "running")
+				port, err := strconv.Atoi(data.Labels().Get("hostPort"))
+				assert.NilError(t, err)
+				resp, err := nettestutil.HTTPGet(fmt.Sprintf("http://127.0.0.1:%d", port), 5, false)
+				assert.NilError(t, err)
+				defer resp.Body.Close()
+				assert.Equal(t, resp.StatusCode, http.StatusOK)
+			},
+		}
 	}
 
 	testCase.Run(t)

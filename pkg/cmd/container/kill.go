@@ -61,10 +61,13 @@ func Kill(ctx context.Context, client *containerd.Client, reqs []string, options
 			if found.MatchCount > 1 {
 				return fmt.Errorf("multiple IDs found with provided prefix: %s", found.Req)
 			}
-			if err := cleanupNetwork(ctx, found.Container, options.GOptions); err != nil {
-				return fmt.Errorf("unable to cleanup network for container: %s, %q", found.Req, err)
+			cleanup := func() error {
+				if err := cleanupNetwork(ctx, found.Container, options.GOptions); err != nil {
+					return fmt.Errorf("unable to cleanup network for container: %s, %q", found.Req, err)
+				}
+				return nil
 			}
-			if err := killContainer(ctx, found.Container, parsedSignal); err != nil {
+			if err := killContainer(ctx, found.Container, parsedSignal, cleanup); err != nil {
 				if errdefs.IsNotFound(err) {
 					fmt.Fprintf(options.Stderr, "No such container: %s\n", found.Req)
 					os.Exit(1)
@@ -79,7 +82,7 @@ func Kill(ctx context.Context, client *containerd.Client, reqs []string, options
 	return walker.WalkAll(ctx, reqs, true)
 }
 
-func killContainer(ctx context.Context, container containerd.Container, signal syscall.Signal) (err error) {
+func killContainer(ctx context.Context, container containerd.Container, signal syscall.Signal, cleanup func() error) (err error) {
 	defer func() {
 		if err != nil {
 			containerutil.UpdateErrorLabel(ctx, container, err)
@@ -108,6 +111,17 @@ func killContainer(ctx context.Context, container containerd.Container, signal s
 	default:
 	}
 
+	// Other signals, such as SIGHUP, may leave the container running, so it keeps its network.
+	stops, err := isStopSignal(ctx, container, signal)
+	if err != nil {
+		return err
+	}
+	if stops {
+		if err := cleanup(); err != nil {
+			return err
+		}
+	}
+
 	if err := task.Kill(ctx, signal); err != nil {
 		return err
 	}
@@ -124,6 +138,18 @@ func killContainer(ctx context.Context, container containerd.Container, signal s
 		}
 	}
 	return nil
+}
+
+// isStopSignal reports whether signal is SIGKILL or the stop signal of the container.
+func isStopSignal(ctx context.Context, container containerd.Container, sig syscall.Signal) (bool, error) {
+	if sig == syscall.SIGKILL {
+		return true, nil
+	}
+	stopSignal, err := containerd.GetStopSignal(ctx, container, syscall.SIGTERM)
+	if err != nil {
+		return false, err
+	}
+	return sig == stopSignal, nil
 }
 
 // cleanupNetwork removes cni network setup, specifically the forwards
