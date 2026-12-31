@@ -23,6 +23,7 @@ import (
 
 	"github.com/containerd/nerdctl/mod/tigron/expect"
 	"github.com/containerd/nerdctl/mod/tigron/test"
+	"github.com/containerd/nerdctl/mod/tigron/tig"
 
 	"github.com/containerd/nerdctl/v2/pkg/testutil"
 	"github.com/containerd/nerdctl/v2/pkg/testutil/nerdtest"
@@ -151,6 +152,86 @@ services:
 		if data.Labels().Get("imageSvc0") != "" {
 			helpers.Anyhow("rmi", data.Labels().Get("imageSvc0"), data.Labels().Get("imageSvc1"), data.Labels().Get("imageSvc2"))
 		}
+	}
+
+	testCase.Run(t)
+}
+
+func TestComposeBuildServiceContext(t *testing.T) {
+	testCase := nerdtest.Setup()
+
+	testCase.Require = nerdtest.Build
+
+	// app is listed before base on purpose: base has to be built first
+	// because app uses its image as a build context.
+	composeYAML := func(imageApp, imageBase, baseProfiles string) string {
+		return fmt.Sprintf(`
+services:
+  app:
+    image: %s
+    build:
+      context: .
+      dockerfile: App.Dockerfile
+      additional_contexts:
+        base_image: service:base
+  base:
+    image: %s%s
+    build:
+      context: .
+      dockerfile: Base.Dockerfile
+`, imageApp, imageBase, baseProfiles)
+	}
+
+	setup := func(baseProfiles string) func(data test.Data, helpers test.Helpers) {
+		return func(data test.Data, helpers test.Helpers) {
+			imageBase := data.Identifier("base")
+			imageApp := data.Identifier("app")
+
+			data.Temp().Save(composeYAML(imageApp, imageBase, baseProfiles), "compose.yaml")
+			data.Temp().Save("FROM "+testutil.CommonImage+"\nCMD [\"echo\", \"from-base\"]\n", "Base.Dockerfile")
+			data.Temp().Save("FROM base_image\n", "App.Dockerfile")
+
+			data.Labels().Set("composeYaml", data.Temp().Path("compose.yaml"))
+			data.Labels().Set("imageBase", imageBase)
+			data.Labels().Set("imageApp", imageApp)
+		}
+	}
+
+	build := func(data test.Data, helpers test.Helpers) test.TestableCommand {
+		return helpers.Command("compose", "-f", data.Labels().Get("composeYaml"), "build", "app")
+	}
+
+	cleanup := func(data test.Data, helpers test.Helpers) {
+		if data.Labels().Get("imageApp") != "" {
+			helpers.Anyhow("rmi", "-f", data.Labels().Get("imageApp"), data.Labels().Get("imageBase"))
+		}
+	}
+
+	testCase.SubTests = []*test.Case{
+		{
+			Description: "builds the context service first",
+			Setup:       setup(""),
+			Command:     build,
+			Cleanup:     cleanup,
+			Expected: func(data test.Data, helpers test.Helpers) *test.Expected {
+				return &test.Expected{
+					ExitCode: expect.ExitCodeSuccess,
+					Output: func(stdout string, t tig.T) {
+						helpers.Ensure("image", "inspect", data.Labels().Get("imageBase"))
+						helpers.Ensure("image", "inspect", data.Labels().Get("imageApp"))
+					},
+				}
+			},
+		},
+		{
+			// docker compose rejects a context service that profiles leave
+			// disabled, so nerdctl does too.
+			Description: "rejects a context service disabled by profiles",
+			Setup:       setup("\n    profiles: [\"extra\"]"),
+			Command:     build,
+			Cleanup:     cleanup,
+			Expected:    test.Expects(expect.ExitCodeGenericFail, nil, nil),
+		},
 	}
 
 	testCase.Run(t)
