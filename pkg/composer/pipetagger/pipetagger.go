@@ -21,6 +21,7 @@ import (
 	"fmt"
 	"hash/fnv"
 	"io"
+	"math"
 	"strings"
 
 	"github.com/fatih/color"
@@ -95,6 +96,8 @@ type PipeTagger struct {
 
 func (x *PipeTagger) Run() error {
 	scanner := bufio.NewScanner(x.r)
+	// Container log lines have no length limit, while Scanner gives up after 64 KiB by default.
+	scanner.Buffer(nil, math.MaxInt)
 	for scanner.Scan() {
 		line := scanner.Text()
 		if x.width < 0 {
