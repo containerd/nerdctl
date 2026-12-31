@@ -17,6 +17,8 @@
 package container
 
 import (
+	"slices"
+
 	"github.com/spf13/cobra"
 
 	"github.com/containerd/nerdctl/v2/cmd/nerdctl/helpers"
@@ -35,6 +37,8 @@ func pruneCommand() *cobra.Command {
 		SilenceErrors: true,
 	}
 	cmd.Flags().BoolP("force", "f", false, "Do not prompt for confirmation")
+	// StringArray, not StringSlice: like Docker, do not split on commas
+	cmd.Flags().StringArray("filter", nil, `Provide filter values (e.g. "until=<timestamp>")`)
 	return cmd
 }
 
@@ -44,9 +48,17 @@ func pruneOptions(cmd *cobra.Command) (types.ContainerPruneOptions, error) {
 		return types.ContainerPruneOptions{}, err
 	}
 
+	filters, err := cmd.Flags().GetStringArray("filter")
+	if err != nil {
+		return types.ContainerPruneOptions{}, err
+	}
+	// Like Docker, ignore empty filters
+	filters = slices.DeleteFunc(filters, func(filter string) bool { return filter == "" })
+
 	return types.ContainerPruneOptions{
 		GOptions: globalOptions,
 		Stdout:   cmd.OutOrStdout(),
+		Filters:  filters,
 	}, nil
 }
 

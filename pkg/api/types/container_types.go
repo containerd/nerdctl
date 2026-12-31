@@ -354,6 +354,8 @@ type ContainerPruneOptions struct {
 	Stdout io.Writer
 	// GOptions is the global options
 	GOptions GlobalCommandOptions
+	// Filters restrict which stopped containers are removed (e.g. "until=<timestamp>", "label=<key>=<value>")
+	Filters []string
 }
 
 // ContainerUnpauseOptions specifies options for `nerdctl (container) unpause`.
