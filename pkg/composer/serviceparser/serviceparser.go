@@ -266,7 +266,7 @@ func getCPULimit(svc types.ServiceConfig) (string, error) {
 			if svc.CPUS > 0 {
 				log.L.Warnf("deploy.resources.limits.cpus and cpus (deprecated) must not be set together, ignoring cpus=%f", svc.CPUS)
 			}
-			limit = strconv.FormatFloat(float64(nanoCPUs), 'f', 2, 32)
+			limit = strconv.FormatFloat(float64(nanoCPUs), 'f', -1, 32)
 		}
 	}
 	return limit, nil
