@@ -1171,3 +1171,31 @@ services:
 	c = getContainersFromService(t, project, "disabled_none")[0]
 	assert.Assert(t, in(c.RunArgs, "--no-healthcheck"))
 }
+
+func TestParseDeployCPULimitPrecision(t *testing.T) {
+	t.Parallel()
+	for _, cpus := range []string{"0.125", "0.375", "0.001"} {
+		t.Run(cpus, func(t *testing.T) {
+			t.Parallel()
+			comp := testutil.NewComposeDir(t, fmt.Sprintf(`
+services:
+  foo:
+    image: nginx:alpine
+    deploy:
+      resources:
+        limits:
+          cpus: %q
+`, cpus))
+			defer comp.CleanUp()
+
+			project, err := testutil.LoadProject(comp.YAMLFullPath(), comp.ProjectName(), nil)
+			assert.NilError(t, err)
+			fooSvc, err := project.GetService("foo")
+			assert.NilError(t, err)
+			foo, err := Parse(project, fooSvc)
+			assert.NilError(t, err)
+			assert.Assert(t, len(foo.Containers) == 1)
+			assert.Assert(t, in(foo.Containers[0].RunArgs, "--cpus="+cpus), foo.Containers[0].RunArgs)
+		})
+	}
+}
